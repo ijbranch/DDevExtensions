@@ -722,45 +722,52 @@ begin
   if Assigned( FCurLexer ) then
   begin
     Result          := nil;
-    repeat
-      Result.Free;
-      Result        := FCurLexer.GetToken;
-      if Result = nil then
-      begin
-        // lexer has no further tokens, return to previous lexer
-        FLexers.Delete( FLexers.Count - 1 );
-        if FLexers.Count > 0 then
+    // A token is owned by FTokens only once it is returned.  One the lexer handed over, that a directive
+    // handler or OnComment then raised on, is freed here: it used to leak with its strings.
+    try
+      repeat
+        FreeAndNil( Result ); // nil, so a raise from the lexer below cannot free it twice
+        Result      := FCurLexer.GetToken;
+        if Result = nil then
         begin
-          FCurLexer := TDelphiLexer( FLexers[ FLexers.Count - 1 ] );
-          Continue; // next token
+          // lexer has no further tokens, return to previous lexer
+          FLexers.Delete( FLexers.Count - 1 );
+          if FLexers.Count > 0 then
+          begin
+            FCurLexer := TDelphiLexer( FLexers[ FLexers.Count - 1 ] );
+            Continue; // next token
+          end
+          else
+          begin
+            FCurLexer := nil;
+            // there are no more lexers available
+            Break; // ignore FIfdefStack.Skip and return
+          end;
         end
         else
         begin
-          FCurLexer := nil;
-          // there are no more lexers available
-          Break; // ignore FIfdefStack.Skip and return
-        end;
-      end
-      else
-      begin
-        // evaluate preprocessor tokens and remove comments
-        if Result.Kind = tkComment then
-        begin
-          if Assigned( FOnComment ) then
-            FOnComment( Self, Result );
-          if not AllowComments then
+          // evaluate preprocessor tokens and remove comments
+          if Result.Kind = tkComment then
+          begin
+            if Assigned( FOnComment ) then
+              FOnComment( Self, Result );
+            if not AllowComments then
+              Continue; // next token
+          end
+          else if Result.Kind = tkDirective then
+          begin
+            ProcessDirective( Result );
             Continue; // next token
-        end
-        else if Result.Kind = tkDirective then
-        begin
-          ProcessDirective( Result );
-          Continue; // next token
+          end;
         end;
-      end;
 
-      if not FIfdefStack.Skip then
-        Break;
-    until False; // for "continue"
+        if not FIfdefStack.Skip then
+          Break;
+      until False; // for "continue"
+    except
+      Result.Free;
+      raise;
+    end;
 
     if Result <> nil then
       FTokens.Add( Result );

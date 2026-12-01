@@ -26,7 +26,8 @@ type
     procedure TestIfEndifDoesNotTruncateUses;
     /// <summary>
     /// Proves a genuine preprocessor error (an <c>{$ENDIF}</c> with no open block) is reported
-    /// through <c>ParseError</c> instead of passing silently as a short parse.
+    /// through <c>ParseError</c> instead of passing silently as a short parse.  Under the leak-checked runner it also
+    /// proves the directive token the preprocessor raised on is freed: it used to leak with its strings ( 186 bytes ).
     /// </summary>
     [ Test ]
     procedure TestPreprocessorErrorSetsParseError;
