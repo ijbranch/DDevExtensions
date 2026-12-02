@@ -2,7 +2,9 @@
 
 With full acknowledgement of Andreas Hausladen .  His Homepage: https://www.idefixpack.de/ddev
 
-In addition, to anybody else who has contributed over the years.
+In addition, to anybody else who has contributed over the years.  By the git histories of Andreas's repository ( https://github.com/ahausladen/DDevExtensions ) and the DelphiPraxis fork this one builds on: TetzkatLipHoka, Bart Coppens, Sven Harazim, Fred Schetterer, Stefan Glienke, cmgeuze, baka0815, kalwados, Hiroyuki Hori, Zane Duffield, Oliver Rick, Michael Koch and Joshua Gardner.
+
+A unit's header names `(C) 2021-2025 DelphiPraxis` only where a contributor to the DelphiPraxis fork changed that unit.  Units written for this fork carry no DelphiPraxis line.
 
 The Remove PixelsPerInch and Remove TextHeight features (v3.2) are based on work from the DelphiPraxis fork: https://github.com/DelphiPraxis/DDevExtensions ( Remove PixelsPerInch by Fred Schetterer, 2021 ).
 
