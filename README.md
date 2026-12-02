@@ -4,7 +4,9 @@ With full acknowledgement of Andreas Hausladen .  His Homepage: https://www.idef
 
 In addition, to anybody else who has contributed over the years.
 
-The Remove PixelsPerInch and Remove TextHeight features (v3.2) are based on work from the DelphiPraxis fork: https://github.com/DelphiPraxis/DDevExtensions
+The Remove PixelsPerInch and Remove TextHeight features (v3.2) are based on work from the DelphiPraxis fork: https://github.com/DelphiPraxis/DDevExtensions ( Remove PixelsPerInch by Fred Schetterer, 2021 ).
+
+Code from other projects that is included, and the projects whose ideas features re-implement, are credited under "Third-party code included" and "Ideas credited" below.
 
 This is a Best Efforts by Ian Branch & Claude code.  No guarantees.  Whilst care has been taken in creating these enhancements, they are probably not perfect.  Use at your own risk/discretion.
 
@@ -245,6 +247,16 @@ they are dormant, and the product does not need the libraries:
 covered by the **Mozilla Public License 1.1**, as its file header records. Initial developer Petr
 Vones; see the header for the full contributor list. The code is vendored, not linked - the JCL
 itself is not required to build or run DDevExtensions.
+
+Each unit below keeps its original licence header.  All are vendored, not linked.
+
+| Unit | Derived from | Original author(s) | Licence |
+|---|---|---|---|
+| `Shared/ImportHooking.pas` | `JclPeImage.pas`, [JEDI Code Library](https://github.com/project-jedi/jcl) | Petr Vones and the JCL contributors | MPL 1.1 |
+| `Code/DDevExtensions/Source/OldPalette/ComponentPanel.pas` | `JvComponentPanel.pas` ( `TJvComponentPanel` ), [JEDI VCL](https://github.com/project-jedi/jvcl) | Andrei Prygounkov; contributor Andreas Hausladen | MPL 1.1 |
+| `Shared/IDE/UnitVersionInfo.pas` | `unitVersionInfo.pas`, mrExperts | Miha Remec; contributors Collin Wilson, Primoz Gabrijelcic, Khaled Shagrouni, Eric Pascual, Larry Steeger | MPL 1.1 |
+| `Code/DDevExtensions/Source/FormDesignerHelpers/RemovePixelsPerInchProperty.pas` | the [DelphiPraxis fork](https://github.com/DelphiPraxis/DDevExtensions) | Fred Schetterer | as the DelphiPraxis fork |
+| `DDevExtUnitTests/EExtraExceptionInfo.pas` ( test suite only, not in the plug-in ) | EurekaLog's extra-exception-information unit | Neos Eureka S.r.l. ( EurekaLog ) | EurekaLog licence |
 
 ### Ideas credited
 

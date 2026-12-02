@@ -1841,6 +1841,8 @@ On the 64-bit IDE, when a bound key falls through unhandled, DDevExtensions appl
 
 **Location:** Options > DDevExtensions > External Mod Monitor
 
+**Credit:** The idea comes from [VSoft.ExternalModDetector](https://github.com/VSoftTechnologies/VSoft.ExternalModDetector) by VSoft Technologies (Apache 2.0 licence).  This is an independent implementation; no VSoft source is included.
+
 #### How It Works
 
 When a project is opened, the monitor begins watching its directory using the Windows `ReadDirectoryChangesW` API on a background thread. When a monitored file is modified externally (e.g., by an AI assistant, version control operation, or another editor), the change is detected and the file is silently refreshed in the IDE via `IOTAModule.Refresh`.
@@ -2272,6 +2274,8 @@ These properties are used by the IDE for anchor calculations. Only enable if you
 
 **Purpose:** Prevents the PixelsPerInch property from being saved to DFM files.
 
+**Credit:** Based on Fred Schetterer's work in the [DelphiPraxis fork](https://github.com/DelphiPraxis/DDevExtensions) (2021).
+
 **Default:** OFF
 
 **Location:** Options > DDevExtensions > Form Designer
@@ -2314,6 +2318,8 @@ This feature works in all supported Delphi versions:
 ### Remove TextHeight Property (New in 3.2)
 
 **Purpose:** Prevents the TextHeight property from being saved to DFM files.
+
+**Credit:** Based on work in the [DelphiPraxis fork](https://github.com/DelphiPraxis/DDevExtensions).
 
 **Default:** OFF
 
@@ -3008,4 +3014,5 @@ If the IDE becomes slow:
 *DDevExtensions - Enhancing RAD Studio since Delphi 2007*
 
 *Original author: Andreas Hausladen*
+*Third-party code and credited ideas: see "Third-party code included" and "Ideas credited" in README.md*
 *Website: https://www.idefixpack.de/ddev*
