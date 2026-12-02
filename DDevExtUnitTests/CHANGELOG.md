@@ -39,6 +39,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - (2026-11-09) **GExperts formatter pass over every test unit** (layout only, proved by an identical token stream before and after) - `TestDeadCodeCoreDUnitX.pas`, `TestDecirculariserCoreDUnitX.pas`, `TestDelphiDesignerParserDUnitX.pas`, `TestDelphiExprDUnitX.pas`, `TestDelphiLexerDUnitX.pas`, `TestDelphiParserContainersDUnitX.pas`, `TestDelphiPreprocDUnitX.pas`, `TestDependencyViewerCoreDUnitX.pas`, and the other test units
 - (2026-11-09) **The characterisation test `TestDuplicateUnitNameCurrentlyRaises` became `TestDuplicateUnitNameFirstOneWins`**, pinning the fixed behaviour - `TestUsesClauseManagerCoreDUnitX.pas`
 
+### Removed
+
+- (2026-12-03) **The EurekaLog unit `EExtraExceptionInfo.pas` is no longer in the repository.**  EurekaLog's licence forbids distributing its source, and this repository is public; the suite now compiles the unit from EurekaLog's installed `Source\Extras` folder ( a newer release than the copy ), and `.gitignore` refuses the file.  Older commits still hold the copy. - `EExtraExceptionInfo.pas`, `.gitignore`
+
 ## [3.23.15] - 2026-10-21
 
 ### Added

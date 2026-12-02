@@ -250,7 +250,7 @@ covered by the **Mozilla Public License 1.1**, as its file header records. Initi
 Vones; see the header for the full contributor list. The code is vendored, not linked - the JCL
 itself is not required to build or run DDevExtensions.
 
-Each unit below keeps its original licence header.  All are vendored, not linked.
+Each unit below keeps its original licence header.  All are vendored, not linked.  The DUnitX suite also uses EurekaLog's `EExtraExceptionInfo` unit; it is not in this repository ( EurekaLog's licence forbids distributing its source ) and is compiled from a licensed EurekaLog installation.
 
 | Unit | Derived from | Original author(s) | Licence |
 |---|---|---|---|
@@ -258,7 +258,6 @@ Each unit below keeps its original licence header.  All are vendored, not linked
 | `Code/DDevExtensions/Source/OldPalette/ComponentPanel.pas` | `JvComponentPanel.pas` ( `TJvComponentPanel` ), [JEDI VCL](https://github.com/project-jedi/jvcl) | Andrei Prygounkov; contributor Andreas Hausladen | MPL 1.1 |
 | `Shared/IDE/UnitVersionInfo.pas` | `unitVersionInfo.pas`, mrExperts | Miha Remec; contributors Collin Wilson, Primoz Gabrijelcic, Khaled Shagrouni, Eric Pascual, Larry Steeger | MPL 1.1 |
 | `Code/DDevExtensions/Source/FormDesignerHelpers/RemovePixelsPerInchProperty.pas` | the [DelphiPraxis fork](https://github.com/DelphiPraxis/DDevExtensions) | Fred Schetterer | as the DelphiPraxis fork |
-| `DDevExtUnitTests/EExtraExceptionInfo.pas` ( test suite only, not in the plug-in ) | EurekaLog's extra-exception-information unit | Neos Eureka S.r.l. ( EurekaLog ) | EurekaLog licence |
 
 ### Ideas credited
 

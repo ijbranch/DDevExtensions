@@ -377,3 +377,6 @@ nul
 bin/dunitx-results.xml
 bin/DDevExtUnitTestsDUnitX-results.xml
 Code/DDevExtensions/[Bb]in/Version.txt
+
+# EurekaLog source: its licence forbids redistribution; the suite uses the installed copy
+DDevExtUnitTests/EExtraExceptionInfo.pas
