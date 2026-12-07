@@ -147,7 +147,7 @@ end;
 begin
 {$IFDEF GUI_TEST_RUNNER}
   Application.Initialize;
-  TStyleManager.TrySetStyle( 'Windows Modern MountainMist' );
+  TStyleManager.TrySetStyle( 'Aqua Light Slate' );
   Application.Title := 'DDevExtensions Unit Tests';
   Application.CreateForm( TGUIVCLTestRunner, GUIVCLTestRunner );
 
