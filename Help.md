@@ -1076,7 +1076,7 @@ The DFM has `object Panel1: TPanel` but the PAS declares `Panel1: TGroupBox`.
 
 #### Comparison Rules (3.24.16)
 
-Only the class named by the DFM's root object is compared, so other classes in the unit, inherited forms and frames, class methods, forward and `class of` declarations and comma-list fields no longer produce false differences.  Binary and UTF-16 DFMs are read, and an open form's unsaved designer changes are used.
+Only the class named by the DFM's root object is compared, so other classes in the unit, inherited forms and frames, class methods, forward and `class of` declarations and comma-list fields no longer produce false differences.  Binary and UTF-16 DFMs are read, and an open form's unsaved designer changes are used.  Since 3.26.35 a unit-qualified field type ( `Vcl.StdCtrls.TButton` ) is read as its class, a deleted `TListBox`, `TListView` or `TStackPanel` is reported ( they were taken for lists and stacks ), a text value holding `= <` no longer hides the components after it, Copy and Export give both the DFM and the PAS file, the "could not be read" count stays in the summary when the filter changes, and a file whose text cannot be decoded is counted as unreadable instead of ending the scan.
 
 #### Dialog Behavior
 

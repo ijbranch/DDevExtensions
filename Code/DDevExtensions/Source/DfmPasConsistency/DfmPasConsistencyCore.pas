@@ -105,6 +105,8 @@ var
   InType            : Boolean;
   InFormClass       : Boolean;
   CurrentFieldType  : string;
+  { True straight after a field's type was read: a "." then continues a unit-qualified type. }
+  TypeRead          : Boolean;
   { The class the DFM's root object names ( "object Form1: TForm1" ): the only class compared. }
   RootType          : string;
   Key               : string;
@@ -132,19 +134,36 @@ var
     // Filter out common non-component types that are often declared as form fields
     // but are not visual/non-visual components placed on forms
     UpperType       := UpperCase( TypeName );
+    { Whole names, or a prefix or suffix no component class has: a substring test also matched
+      TListBox, TListView and TStackPanel, so a deleted control of those classes went unreported.  A
+      generic field ( TList<TFoo> ) is read as its base name, TList. }
     Result          :=
       // Collection types
-      ( Pos( 'TLIST', UpperType ) > 0 ) or
-      ( Pos( 'DICTIONARY', UpperType ) > 0 ) or
-      ( Pos( 'TSTACK', UpperType ) > 0 ) or
-      ( Pos( 'TQUEUE', UpperType ) > 0 ) or
-      ( Pos( 'THASH', UpperType ) > 0 ) or
+      ( UpperType = 'TLIST' ) or
+      ( UpperType = 'TOBJECTLIST' ) or
+      ( UpperType = 'TINTERFACELIST' ) or
+      ( UpperType = 'TCOMPONENTLIST' ) or
+      ( UpperType = 'TTHREADLIST' ) or
+      UpperType.EndsWith( 'DICTIONARY' ) or
+      ( UpperType = 'TSTACK' ) or
+      ( UpperType = 'TOBJECTSTACK' ) or
+      ( UpperType = 'TQUEUE' ) or
+      ( UpperType = 'TOBJECTQUEUE' ) or
+      ( UpperType = 'TTHREADEDQUEUE' ) or
+      UpperType.StartsWith( 'THASH' ) or
       ( UpperType = 'TSTRINGLIST' ) or
       ( UpperType = 'TSTRINGS' ) or
       // Thread types
-      ( Pos( 'TTHREAD', UpperType ) > 0 ) or
+      ( UpperType = 'TTHREAD' ) or
       // Stream types
-      ( Pos( 'TSTREAM', UpperType ) > 0 ) or
+      ( UpperType = 'TFILESTREAM' ) or
+      ( UpperType = 'TMEMORYSTREAM' ) or
+      ( UpperType = 'TSTRINGSTREAM' ) or
+      ( UpperType = 'TBYTESSTREAM' ) or
+      ( UpperType = 'THANDLESTREAM' ) or
+      ( UpperType = 'TRESOURCESTREAM' ) or
+      ( UpperType = 'TBUFFEREDFILESTREAM' ) or
+      UpperType.StartsWith( 'TSTREAM' ) or // TStream, TStreamReader, TStreamWriter, TStreamAdapter
       // Graphics objects (not components, usually owned by other components)
       ( UpperType = 'TBITMAP' ) or
       ( UpperType = 'TICON' ) or
@@ -157,7 +176,6 @@ var
       ( UpperType = 'TINIFILE' ) or
       ( UpperType = 'TREGISTRY' ) or
       ( UpperType = 'TXMLNODE' ) or
-      ( UpperType = 'TXMLDOCUMENT' ) or
       ( UpperType = 'TJSONVALUE' ) or
       ( UpperType = 'TJSONOBJECT' ) or
       ( UpperType = 'TJSONARRAY' ) or
@@ -172,8 +190,8 @@ var
       ( UpperType = 'TDATAACTION' ) or
       ( UpperType = 'TCUSTOMFORM' ) or
       // State types (used in event handlers)
-      ( Pos( 'STATE', UpperType ) > 0 ) or // TGridDrawState, TOwnerDrawState, etc.
-      ( Pos( 'ACTIVITY', UpperType ) > 0 ) or // TMouseActivity, etc.
+      UpperType.EndsWith( 'STATE' ) or // TGridDrawState, TOwnerDrawState, etc.
+      UpperType.EndsWith( 'ACTIVITY' ) or // TMouseActivity, etc.
       // Abstract base classes often used as variable types, not placed components
       ( UpperType = 'TDATASET' ) or
       ( UpperType = 'TFIELD' ) or
@@ -207,16 +225,13 @@ var
 
         // Track collection blocks (< >) - these contain item/end pairs we must ignore
         // Collection properties look like: Items = < ... > (potentially multi-line)
-        if Pos( '= <', TrimmedLine ) > 0 then
-        begin
-          // Check if it's a single-line empty collection: = <>
-          if Pos( '>', TrimmedLine ) = 0 then
-            Inc( CollectionDepth ); // Multi-line collection starts
-          // else: Single-line collection like = <>, no depth change needed
-        end
+        { Only a line ENDING in "= <" opens one ( an empty "= <>" opens none ): a string value holding
+          "= <" ( SQL, a caption ) is quoted, so it ends in a quote or a "+", and must not hide the
+          objects after it. }
+        if TrimmedLine.EndsWith( '= <' ) then
+          Inc( CollectionDepth )
         else if ( CollectionDepth > 0 ) and
-          ( ( TrimmedLine = '>' ) or
-          ( Copy( TrimmedLine, Length( TrimmedLine ), 1 ) = '>' ) ) then
+          ( ( TrimmedLine = '>' ) or ( Copy( TrimmedLine, Length( TrimmedLine ), 1 ) = '>' ) ) then
           Dec( CollectionDepth );
 
         // Skip processing if we're inside a collection block
@@ -335,6 +350,7 @@ var
       InPublished   := False;
       InProtected   := False;
       ExpectingType := False;
+      TypeRead      := False;
       Done          := False;
       PrevKind      := tkComment;
       LastIdent     := '';
@@ -346,6 +362,8 @@ var
       begin
         if ( Token.Kind = tkComment ) then
           Continue;
+        var bAfterType := TypeRead;
+        TypeRead    := False;
 
         // The token after "= class" decides: ";" is a forward declaration, "of" a class reference.
         if bPending then
@@ -451,6 +469,8 @@ var
               if ExpectingType then
               begin
                 // This is the type: every name of the list gets it.
+                // In "Vcl.StdCtrls.TButton" each part replaces the last: the DFM names the class alone,
+                // so the names stay listed until the declaration ends.
                 CurrentFieldType := string( Token.Value );
                 for var Field in FieldNames do
                 begin
@@ -459,8 +479,8 @@ var
                   PasInfo.LineNumber := Field.Value; // Use line from field name, not type
                   PasComponents.AddOrSetValue( UpperCase( Field.Key ), PasInfo );
                 end;
-                FieldNames.Clear;
                 ExpectingType := False;
+                TypeRead := True;
               end
               else
               begin
@@ -475,6 +495,11 @@ var
           else if Token.Kind = tkColon then
           begin
             if InFormClass and ( FieldNames.Count > 0 ) then
+              ExpectingType := True;
+          end
+          else if Token.Kind = tkQualifier then
+          begin
+            if bAfterType and ( FieldNames.Count > 0 ) then
               ExpectingType := True;
           end
           else if Token.Kind = tkSemicolon then

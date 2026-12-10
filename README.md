@@ -18,6 +18,8 @@ This version has been extensively re-worked for Delphi 10.2 and up.  Any identif
 
 **Version history, newest first.** The authoritative per-release detail is in `CHANGELOG.md`; this is the narrative summary.
 
+Version 3.26.35 fixes the Reload Files diff (forms shown as text, no double handle close, waits released on unload) and DFM/PAS Consistency false results (qualified types, list controls, `= <` in a string).
+
 Version 3.26.34 makes the Uses Clause Manager, Decirculariser and TODO Aggregator honour their Enabled option and close safely mid-scan, lets the exports-database build be cancelled, lists custom TODO tags in the category filter and opens a tag at its own line, and fixes CSV escaping in two exports.
 
 Version 3.26.33 makes Unused Unit read an open form from its designer, so a component added but not yet saved counts, and stops a busy clipboard raising an error into the IDE.

@@ -125,6 +125,10 @@ type
     FSortAscending: Boolean;
     /// <summary>Currently active filter mode.</summary>
     FFilterMode: TFilterMode;
+    /// <summary>The project of the last scan, named in the summary.</summary>
+    FScannedProject: string;
+    /// <summary>Files the last scan could not read, kept in the summary whatever the filter.</summary>
+    FSkippedCount: Integer;
     /// <summary>True while a scan runs; the scan pumps messages, so this vetoes closing the form.</summary>
     FScanning: Boolean;
     /// <summary>Set by Cancel Scan; the running scan stops at the next unit.</summary>
@@ -309,6 +313,9 @@ begin
   end;
 
   ProjectName       := ExtractFileName( Project.FileName );
+  { A new scan: nothing of the last one's summary may outlive it ( a cancel leaves no results ). }
+  FScannedProject   := '';
+  FSkippedCount     := 0;
 
   { The file list and the project's identity are taken now, before the first message pump: the
     project can change or close while the scan runs. }
@@ -358,6 +365,16 @@ begin
             Inc( SkippedCount );
             Continue;
           end;
+          on EInOutError do
+          begin
+            Inc( SkippedCount );
+            Continue;
+          end;
+          on EEncodingError do
+          begin
+            Inc( SkippedCount );
+            Continue;
+          end;
         end;
 
         try
@@ -366,21 +383,19 @@ begin
           // A corrupt binary form resource is counted as unreadable, not raised into the IDE.
           on EParserError do
             Inc( SkippedCount );
-          on EReadError do
+          on EFilerError do // EReadError, and EInvalidImage for a form resource header it rejects
+            Inc( SkippedCount );
+          on EEncodingError do
             Inc( SkippedCount );
         end;
       end;
 
       FResults      := AllResults.ToArray;
-      PopulateList;
+      FScannedProject := ProjectName;
+      FSkippedCount := SkippedCount;
+      PopulateList; // writes the summary
 
       lblProgress.Visible := False;
-      if ( SkippedCount > 0 ) then
-        lblSummary.Caption := Format( 'Found %d inconsistency(ies) in %s; %d file(s) could not be read',
-          [ Length( FResults ), ProjectName, SkippedCount ] )
-      else
-        lblSummary.Caption := Format( 'Found %d inconsistency(ies) in %s',
-          [ Length( FResults ), ProjectName ] );
       lblSummary.Visible := True;
     finally
       FScanning     := False;
@@ -454,12 +469,16 @@ begin
     ListView.Items.EndUpdate;
   end;
 
-  // Update summary to show the filtered count, restoring the full count for 'All'.
+  // Update summary to show the filtered count, restoring the full count for 'All'; the project and
+  // the unreadable files stay named whatever the filter.
+  var sSummary      := Format( 'Found %d inconsistency(ies)', [ Length( FResults ) ] );
   if FFilterMode <> fmAll then
-    lblSummary.Caption := Format( 'Showing %d of %d inconsistency(ies)',
-      [ DisplayCount, Length( FResults ) ] )
-  else
-    lblSummary.Caption := Format( 'Found %d inconsistency(ies)', [ Length( FResults ) ] );
+    sSummary        := Format( 'Showing %d of %d inconsistency(ies)', [ DisplayCount, Length( FResults ) ] );
+  if FScannedProject <> '' then
+    sSummary        := sSummary + ' in ' + FScannedProject;
+  if FSkippedCount > 0 then
+    sSummary        := sSummary + Format( '; %d file(s) could not be read', [ FSkippedCount ] );
+  lblSummary.Caption := sSummary;
 end;
 
 procedure TFormDfmPasConsistency.ListViewColumnClick( Sender: TObject;
@@ -620,12 +639,12 @@ var
 begin
   SL                := TStringList.Create;
   try
-    SL.Add( 'Unit'#9'Component'#9'Issue'#9'PAS Type'#9'PAS Line'#9'DFM Type'#9'DFM Line'#9'File' );
+    SL.Add( 'Unit'#9'Component'#9'Issue'#9'PAS Type'#9'PAS Line'#9'DFM Type'#9'DFM Line'#9'DFM File'#9'PAS File' );
 
     for Item in ListView.Items do
     begin
       if Item.Selected or ( ListView.SelCount = 0 ) then
-        SL.Add( Format( '%s'#9'%s'#9'%s'#9'%s'#9'%s'#9'%s'#9'%s'#9'%s', [
+        SL.Add( Format( '%s'#9'%s'#9'%s'#9'%s'#9'%s'#9'%s'#9'%s'#9'%s'#9'%s', [
               Item.Caption,
               SafeGetSubItem( Item, 0 ),
               SafeGetSubItem( Item, 1 ),
@@ -633,7 +652,8 @@ begin
               SafeGetSubItem( Item, 3 ),
               SafeGetSubItem( Item, 4 ),
               SafeGetSubItem( Item, 5 ),
-              SafeGetSubItem( Item, 6 )
+              SafeGetSubItem( Item, 6 ),
+              SafeGetSubItem( Item, 7 )
               ] ) );
     end;
 
@@ -658,11 +678,11 @@ begin
   begin
     SL              := TStringList.Create;
     try
-      SL.Add( 'Unit,Component,Issue,PAS Type,PAS Line,DFM Type,DFM Line,File' );
+      SL.Add( 'Unit,Component,Issue,PAS Type,PAS Line,DFM Type,DFM Line,DFM File,PAS File' );
 
       for Item in ListView.Items do
       begin
-        SL.Add( Format( '"%s","%s","%s","%s","%s","%s","%s","%s"', [
+        SL.Add( Format( '"%s","%s","%s","%s","%s","%s","%s","%s","%s"', [
               CsvField( Item.Caption ),
               CsvField( SafeGetSubItem( Item, 0 ) ),
               CsvField( SafeGetSubItem( Item, 1 ) ),
@@ -670,7 +690,8 @@ begin
               CsvField( SafeGetSubItem( Item, 3 ) ),
               CsvField( SafeGetSubItem( Item, 4 ) ),
               CsvField( SafeGetSubItem( Item, 5 ) ),
-              CsvField( SafeGetSubItem( Item, 6 ) )
+              CsvField( SafeGetSubItem( Item, 6 ) ),
+              CsvField( SafeGetSubItem( Item, 7 ) )
               ] ) );
       end;
 

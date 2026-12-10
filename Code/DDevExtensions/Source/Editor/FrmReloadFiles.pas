@@ -165,7 +165,7 @@ implementation
 
 uses
   Hooking, IDEHooks, System.StrUtils, Winapi.ActiveX, System.Win.Registry, System.Win.ComObj, IDEUtils, Winapi.ShellAPI, AppConsts,
-  Vcl.Consts, Winapi.CommCtrl, ToolsAPIHelpers;
+  Vcl.Consts, Winapi.CommCtrl, ToolsAPIHelpers, System.SyncObjs, System.Generics.Collections, DfmPasConsistencyCore;
 
 {$R *.dfm}
 
@@ -182,6 +182,8 @@ type
     property Editor: IOTAEditor read FEditor write FEditor;
   end;
 
+  /// <summary>A running diff tool: its process handle and temporary file, released when the tool exits
+  /// ( a thread-pool wait ) or, at the latest, when the plug-in unloads.</summary>
   TWaitItem = class( TObject )
   private class var
       WndHandle     : HWND;
@@ -196,6 +198,13 @@ type
 
     function Start: Boolean;
   end;
+
+var
+  /// <summary>The diff tools still running; a wait callback frees only an item it finds here, so the
+  /// unload can take them all and wait for any callback in progress.</summary>
+  PendingWaits      : TList<TWaitItem>;
+  /// <summary>Guards <see cref="PendingWaits"/>: the callbacks run on thread-pool threads.</summary>
+  PendingWaitsLock  : TCriticalSection;
 
 var
   OrgCallCheckFileDates: procedure( NoPrompt: Boolean );
@@ -494,7 +503,7 @@ var
   FormEditor        : IOTAFormEditor;
   SourceEditor      : IOTASourceEditor;
   FileStream        : THandleStream;
-  FileHandle        : HFILE;
+  FileHandle        : THandle;
   TempFileName      : string;
   ProcessInfo       : TProcessInformation;
   StartupInfo       : TStartupInfo;
@@ -506,6 +515,14 @@ var
   Utf8Data          : UTF8String;
   FormStream        : IStream;
 begin
+  { Nothing on disk yet ( a new unit never saved ): there is nothing to compare with. }
+  if not FileExists( Editor.FileName ) then
+  begin
+    ShowMessage( Format( '%s has not been saved yet, so there is no file on disk to compare it with.',
+      [ ExtractFileName( Editor.FileName ) ] ) );
+    Exit;
+  end;
+
   TempFileName      := '';
   try
     TempFileName    := GetTempName( ExtractFileName( Editor.FileName ) );
@@ -519,9 +536,35 @@ begin
       try
         if Supports( Editor, IOTAFormEditor, FormEditor ) then
         begin
-          FormStream := TStreamAdapter.Create( FileStream );
-          FormEditor.GetFormResource( FormStream );
-          FormStream := nil;
+          { The designer gives a binary form resource; the file on disk is text, so convert it, or the
+            diff shows nothing readable. }
+          var oResource := TMemoryStream.Create;
+          try
+            FormStream := TStreamAdapter.Create( oResource );
+            FormEditor.GetFormResource( FormStream );
+            FormStream := nil;
+            SetLength( Data, oResource.Size );
+            if oResource.Size > 0 then
+              Move( oResource.Memory^, Data[ 0 ], oResource.Size );
+          finally
+            oResource.Free;
+          end;
+          try
+            Data    := TEncoding.UTF8.GetBytes( DfmBytesToText( Data ) );
+          except
+            on E: EParserError do
+            begin
+              ShowMessage( 'The form could not be converted to text for the diff: ' + E.Message );
+              Exit;
+            end;
+            on E: EFilerError do // EReadError, and EInvalidImage for a resource header it rejects
+            begin
+              ShowMessage( 'The form could not be converted to text for the diff: ' + E.Message );
+              Exit;
+            end;
+          end;
+          if Data <> nil then
+            FileStream.Write( Data[ 0 ], Length( Data ) );
         end
         else if Supports( Editor, IOTASourceEditor, SourceEditor ) then
         begin
@@ -580,10 +623,7 @@ begin
       if Item.Start then
         TempFileName := ''
       else
-      begin
-        CloseHandle( ProcessInfo.hProcess );
-        Item.Free;
-      end
+        Item.Free; // closes the process handle; TempFileName is deleted below
     end
     else
       // Present a contextual message rather than a raw OS error dialog.
@@ -1237,19 +1277,69 @@ destructor TWaitItem.Destroy;
 begin
   CloseHandle( FProcessHandle );
   DeleteFile( FFileName );
-  PostMessage( TWaitItem.WndHandle, WM_USER + 1, 0, FWaitHandle );
+  { Freed by its own callback: the wait is unregistered later, from the window; a callback cannot
+    unregister its own wait. }
+  if FWaitHandle <> 0 then
+    PostMessage( TWaitItem.WndHandle, WM_USER + 1, 0, FWaitHandle );
   inherited Destroy;
 end;
 
 procedure WaitCallback( Context: Pointer; Success: Boolean ); stdcall;
 begin
-  TWaitItem( Context ).Free;
+  { Only an item still pending: the unload may have taken it, and then frees it itself.  Freed inside the
+    lock, so the unload's Enter waits for a free in progress. }
+  PendingWaitsLock.Enter;
+  try
+    if PendingWaits.Remove( TWaitItem( Context ) ) >= 0 then
+      TWaitItem( Context ).Free;
+  finally
+    PendingWaitsLock.Leave;
+  end;
 end;
 
 function TWaitItem.Start: Boolean;
 begin
-  Result            := RegisterWaitForSingleObject( FWaitHandle, FProcessHandle, @WaitCallback, Self, INFINITE,
-    WT_EXECUTEONLYONCE );
+  { Held across the registration: a tool that exits at once fires the callback before
+    RegisterWaitForSingleObject has stored FWaitHandle, and the callback must not free the item first. }
+  PendingWaitsLock.Enter;
+  try
+    PendingWaits.Add( Self );
+    Result          := RegisterWaitForSingleObject( FWaitHandle, FProcessHandle, @WaitCallback, Self, INFINITE,
+      WT_EXECUTEONLYONCE );
+    if not Result then
+    begin
+      FWaitHandle   := 0;
+      PendingWaits.Remove( Self );
+    end;
+  finally
+    PendingWaitsLock.Leave;
+  end;
+end;
+
+/// <summary>At unload: releases every diff tool's wait, waiting for any callback in progress, then its
+/// process handle and temporary file, and unregisters the waits whose callbacks already ran.</summary>
+procedure ReleasePendingWaits;
+var
+  Items             : TArray<TWaitItem>;
+  Msg               : TMsg;
+begin
+  PendingWaitsLock.Enter;
+  try
+    Items           := PendingWaits.ToArray;
+    PendingWaits.Clear;
+  finally
+    PendingWaitsLock.Leave;
+  end;
+  for var Item in Items do
+  begin
+    { INVALID_HANDLE_VALUE: return only when no callback for this wait is running. }
+    UnregisterWaitEx( Item.FWaitHandle, INVALID_HANDLE_VALUE );
+    Item.FWaitHandle := 0;
+    Item.Free;
+  end;
+  if TWaitItem.WndHandle <> 0 then
+    while PeekMessage( Msg, TWaitItem.WndHandle, WM_USER + 1, WM_USER + 1, PM_REMOVE ) do
+      UnregisterWait( THandle( Msg.LParam ) );
 end;
 
 class procedure TWaitItem.WndProc( var Msg: TMessage );
@@ -1264,9 +1354,14 @@ begin
 end;
 
 initialization
+  PendingWaits      := TList<TWaitItem>.Create;
+  PendingWaitsLock  := TCriticalSection.Create;
 
 finalization
+  ReleasePendingWaits;
   DeallocateHWnd( TWaitItem.WndHandle );
+  PendingWaitsLock.Free;
+  PendingWaits.Free;
 
 end.
 

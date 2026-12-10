@@ -52,6 +52,19 @@ type
     /// <summary>Proves every name of "Button1, Edit1: ..." is a field, not only the last.</summary>
     [ Test ]
     procedure TestCommaListDeclaresEveryName;
+    /// <summary>Proves a deleted TListBox, TListView or TStackPanel is reported missing: the non-component
+    /// filter matched them by substring ( TLIST, TSTACK ), as a suffix rule would TIdIOHandlerStream.  TList and
+    /// TMemoryStream fields are still no components.</summary>
+    [ Test ]
+    procedure TestListControlsAreComponents;
+    /// <summary>Proves a unit-qualified field type ( Vcl.StdCtrls.TButton ) is read as TButton, not Vcl,
+    /// so it is no false type mismatch.</summary>
+    [ Test ]
+    procedure TestQualifiedFieldTypeIsItsClass;
+    /// <summary>Proves a string value holding "= &lt;" does not open a collection: the objects after it
+    /// were skipped and reported missing.</summary>
+    [ Test ]
+    procedure TestStringWithAngleBracketIsNoCollection;
   end;
 
 implementation
@@ -268,6 +281,69 @@ begin
   Assert.AreEqual( 1, Length( Results ) );
   Assert.AreEqual( 'Edit1', Results[ 0 ].ComponentName );
   Assert.IsTrue( Results[ 0 ].InconsistencyType = itTypeMismatch, 'Edit1 was recorded from the list' );
+end;
+
+procedure TTestDfmPasConsistencyCore.TestListControlsAreComponents;
+const
+  PAS               =
+    'unit Unit1;'#13#10 +
+    'interface'#13#10 +
+    'type'#13#10 +
+    '  TForm1 = class(TForm)'#13#10 +
+    '    ListBox1: TListBox;'#13#10 +
+    '    ListView1: TListView;'#13#10 +
+    '    StackPanel1: TStackPanel;'#13#10 +
+    '    IOHandler1: TIdIOHandlerStream;'#13#10 +
+    '    Data: TMemoryStream;'#13#10 +
+    '    Items: TList<TButton>;'#13#10 +
+    '  end;'#13#10 +
+    'implementation'#13#10 +
+    'end.';
+  DFM               =
+    'object Form1: TForm1'#13#10 +
+    'end'#13#10;
+begin
+  var Results       := AnalyseFormUnit( UTF8String( PAS ), Utf8Bytes( DFM ), 'C:\x\Unit1.pas' );
+  var sNames        := '';
+  for var rInfo in Results do
+    if rInfo.InconsistencyType = itMissingInDfm then
+      sNames        := sNames + rInfo.ComponentName + ' ';
+  Assert.AreEqual( 4, Length( Results ), sNames );
+  Assert.IsTrue( Pos( 'Items', sNames ) = 0, 'a TList field is no component' );
+  Assert.IsTrue( Pos( 'Data', sNames ) = 0, 'a TMemoryStream field is no component' );
+end;
+
+procedure TTestDfmPasConsistencyCore.TestQualifiedFieldTypeIsItsClass;
+const
+  PAS               =
+    'unit Unit1;'#13#10 +
+    'interface'#13#10 +
+    'type'#13#10 +
+    '  TForm1 = class(TForm)'#13#10 +
+    '    Button1: Vcl.StdCtrls.TButton;'#13#10 +
+    '    Edit1: TEdit;'#13#10 +
+    '  end;'#13#10 +
+    'implementation'#13#10 +
+    'end.';
+begin
+  var Results       := AnalyseFormUnit( UTF8String( PAS ), Utf8Bytes( DFM_FORM1 ), 'C:\x\Unit1.pas' );
+  Assert.AreEqual( 0, Length( Results ), 'Vcl.StdCtrls.TButton is TButton' );
+end;
+
+procedure TTestDfmPasConsistencyCore.TestStringWithAngleBracketIsNoCollection;
+const
+  DFM               =
+    'object Form1: TForm1'#13#10 +
+    '  object Button1: TButton'#13#10 +
+    '    Hint = ''where a = <b'''#13#10 +
+    '  end'#13#10 +
+    '  object Edit1: TEdit'#13#10 +
+    '    Text = ''x >'''#13#10 +
+    '  end'#13#10 +
+    'end'#13#10;
+begin
+  var Results       := AnalyseFormUnit( UTF8String( PAS_FORM1 ), Utf8Bytes( DFM ), 'C:\x\Unit1.pas' );
+  Assert.AreEqual( 0, Length( Results ), 'Edit1 is read after a string holding "= <"' );
 end;
 
 initialization
