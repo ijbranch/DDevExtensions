@@ -9,7 +9,7 @@ VCL and the IDE so they can be tested outside it.
 | `TestDfmCompareDUnitX.pas` | `gllDfmCompare` - DFM change classification, byte round trip | 6 |
 | `TestDfmLinkGuardCoreDUnitX.pas` | `DfmLinkGuardCore` - which links to another module a save lost | 11 |
 | `TestDfmLinkCheckDUnitX.pas` | `DfmLinkCheck` ( `Tools\DfmNoiseMeasure` ) - links without a target, and lost links today | 9 |
-| `TestPathCompactorDUnitX.pas` | `PathCompactorCore` - library-path macro compaction | 30 |
+| `TestPathCompactorDUnitX.pas` | `PathCompactorCore` - library-path macro compaction | 34 |
 | `TestProjectGroupSorterDUnitX.pas` | `ProjectGroupSorterCore` - `.groupproj` sorting | 17 |
 | `TestLibraryPathBackupsDUnitX.pas` | `LibraryPathBackups` - shared backup history, legacy import, quarantine | 6 |
 | `TestUsesClauseManagerCoreDUnitX.pas` | `UsesClauseManagerCore` - uses-clause placement and entry-by-entry rewrite | 50 |
@@ -43,7 +43,7 @@ VCL and the IDE so they can be tested outside it.
 | `TestParallelBuildCoreDUnitX.pas` | `ParallelBuildCore` - `.dproj` resolution, build plan and schedule, command lines, EurekaLog rules | 43 |
 | `TestParallelBuildRunnerDUnitX.pas` | `ParallelBuildRunner` - real processes, co-ordinator, cancel | 29 |
 | `TestStartParameterClassesDUnitX.pas` | `StartParameterClasses` - `.params` file macros round-trip, resolved values stay current | 8 |
-| | **Total** | **551 on Win64 ( 2026-12-10 )** |
+| | **Total** | **555 on Win64 ( 2026-12-11 )** |
 
 Some of these units are not RTL-only cores (`VirtTreeHandler`, `FrmExcelExport`, `Hooking`, `ImportHooking`, `FileWatcher`):
 the fixtures test them in-process without the IDE.
@@ -191,7 +191,7 @@ This copies 5 production DFM files from `E:\DBiWorkflow Development` to `TestDat
 
 ## Test Results
 
-**✅ All 41 DFM-parser tests passing** (551 tests across the whole suite on Win64, all passing, 2026-12-10):
+**✅ All 41 DFM-parser tests passing** (555 tests across the whole suite on Win64, all passing, 2026-12-11):
 - Synthetic test cases covering all DFM features
 - Real-world production DFM files from DBiWorkflow (5 files, 67 KB total)
 

@@ -188,9 +188,9 @@ type
     /// <returns>True when a visible form other than this one looks like an IDE options dialog.</returns>
     function IdeOptionsDialogIsOpen: Boolean;
     /// <summary>
-    /// Fills AList with the macro names the OTHER IDE bitness defines but this one does
-    /// not, so an entry using one is reported as divergent rather than dead and
-    /// is never removed by cleanup.
+    /// Fills AList with the macro names that do not resolve the same in both IDE bitnesses: those
+    /// only one list defines, those both define with different values, and the process variables
+    /// WOW64 sets per bitness.  An entry using one is reported as divergent and left exactly as it is.
     /// </summary>
     /// <param name="AList">Receives the names; cleared first.</param>
     procedure BuildDivergentNames( AList: TStrings );
@@ -238,6 +238,12 @@ uses
 const
   /// <summary>Most removals listed individually in the Apply confirmation.</summary>
   MaxDropsListed    = 25;
+  /// <summary>
+  /// Process variables Windows sets differently for a 32-bit and a 64-bit process ( WOW64 ), so a
+  /// path using one points elsewhere in the other IDE.
+  /// </summary>
+  BitnessDependentNames: array[ 0..3 ] of string = ( 'ProgramFiles', 'CommonProgramFiles',
+    'PROCESSOR_ARCHITECTURE', 'PROCESSOR_ARCHITEW6432' );
 
 var
   /// <summary>The live dialog instance, or nil when it is not showing.</summary>
@@ -420,6 +426,49 @@ begin
     for I := 0 to Theirs.Count - 1 do
       if ( Theirs.Names[ I ] <> '' ) and ( Mine.IndexOfName( Theirs.Names[ I ] ) < 0 ) then
         AList.Add( Theirs.Names[ I ] );
+
+    // A name both lists define, but with different values, or only this list defines, is
+    // divergent too: judged with this IDE's value, an entry using it can look like a duplicate
+    // of a path that is a different folder ( or the only live one ) in the other IDE
+    // ( review 2026-12-10, High #4; INDY10 differs on this machine ).
+    for I := 0 to Mine.Count - 1 do
+    begin
+      var Name      := Mine.Names[ I ];
+      if Name = '' then
+        Continue;
+      var TheirIndex := Theirs.IndexOfName( Name );
+      if ( TheirIndex < 0 ) or not SameText(
+        ExcludeTrailingPathDelimiter( Trim( Mine.ValueFromIndex[ I ] ) ),
+        ExcludeTrailingPathDelimiter( Trim( Theirs.ValueFromIndex[ TheirIndex ] ) ) ) then
+        AList.Add( Name );
+    end;
+
+    // Process variables a 32-bit and a 64-bit process see differently.
+    for var Name in BitnessDependentNames do
+      AList.Add( Name );
+
+    // A variable written the same in both lists still resolves differently when its value
+    // uses a divergent name ( LIBROOT=$(ProgramFiles)\Foo ), so divergence is carried through
+    // values until nothing more is added.
+    var Added       := True;
+    while Added do
+    begin
+      Added         := False;
+      for var List in [ Mine, Theirs ] do
+        for I := 0 to List.Count - 1 do
+        begin
+          var Name  := List.Names[ I ];
+          if ( Name = '' ) or ( AList.IndexOf( Name ) >= 0 ) then
+            Continue;
+          for var Listed in AList.ToStringArray do
+            if ContainsText( List.ValueFromIndex[ I ], '$(' + Listed + ')' ) then
+            begin
+              AList.Add( Name );
+              Added := True;
+              Break;
+            end;
+        end;
+    end;
   finally
     Theirs.Free;
     Mine.Free;

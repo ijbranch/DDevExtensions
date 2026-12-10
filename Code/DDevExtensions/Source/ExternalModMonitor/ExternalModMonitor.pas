@@ -45,6 +45,17 @@ type
     destructor Destroy; override;
   end;
 
+  /// <summary>A file the IDE has just saved, as the save left it.</summary>
+  TIdeSavedFile = record
+    /// <summary>The file's last-write time ( FileAge ) when the save finished.</summary>
+    WriteTime: TDateTime;
+    /// <summary>
+    /// GetTickCount64 after which the stamp is no longer trusted: a share may report a cached
+    /// time for a while, so only a change soon after the save is matched against it.
+    /// </summary>
+    UntilTick: UInt64;
+  end;
+
   /// <summary>
   /// Plug-in configuration object that owns the External Mod Monitor feature, the file
   /// watcher and the IDE notifiers used to detect and apply external changes.
@@ -97,11 +108,22 @@ type
     FProjectScanTimer: TTimer;
     /// <summary>Module-save notifier: files the IDE itself just saved are not reported as external changes.</summary>
     FModuleNotifier: TModuleDataNotifier;
-    /// <summary>File name -> GetTickCount64 deadline until which a change to that file is the IDE's own save.</summary>
-    FRecentSaves: TDictionary<string, UInt64>;
+    /// <summary>
+    /// File name -> the file's last-write time just after the IDE saved it.  A change notification
+    /// while the file still has that time ( within ten seconds ) is the IDE's own write; any other
+    /// time is an external one.
+    /// </summary>
+    FRecentSaves: TDictionary<string, TIdeSavedFile>;
 
     /// <summary>Re-parses MonitoredExtensions into FExtensionSet.</summary>
     procedure RebuildExtensionSet;
+    /// <summary>Stores the extension list and re-parses it, so an options change applies at once.</summary>
+    /// <param name="Value">The semicolon-separated extension list.</param>
+    procedure SetMonitoredExtensions( const Value: string );
+    /// <summary>Tells whether a file is a project or project-group file ( .dproj, .dpr, .dpk, .groupproj ).</summary>
+    /// <param name="FileName">The file name to test.</param>
+    /// <returns>True for a project or project-group file.</returns>
+    class function IsProjectFile( const FileName: string ): Boolean; static;
     /// <summary>
     /// Watches the folder of the supplied project and the folder of every unit in it.  A project
     /// seen for the first time starts the grace period; for a project already watched only
@@ -153,13 +175,16 @@ type
     /// <param name="Cancel">May be set to True to cancel the action ( unused here ).</param>
     procedure HandleFileNotification( NotifyCode: TOTAFileNotification;
       const FileName: string; var Cancel: Boolean );
-    /// <summary>BeforeCompile callback; sets FCompiling to True so file changes are ignored during the build.</summary>
+    /// <summary>
+    /// BeforeCompile callback; sets FCompiling to True so changes to source files are held until the
+    /// build ends ( and changes to project files, which the build itself may write, are ignored ).
+    /// </summary>
     /// <param name="Project">The project about to be compiled.</param>
     /// <param name="IsCodeInsight">True when the compile is for Code Insight.</param>
     /// <param name="Cancel">Set True to cancel the compile; left unchanged.</param>
     procedure HandleBeforeCompile( const Project: IOTAProject;
       IsCodeInsight: Boolean; var Cancel: Boolean );
-    /// <summary>AfterCompile callback; clears FCompiling and discards any change events queued during the build.</summary>
+    /// <summary>AfterCompile callback; clears FCompiling and processes the source-file changes held during the build.</summary>
     /// <param name="Project">The project that was compiled.</param>
     /// <param name="Succeeded">True when the compile succeeded.</param>
     /// <param name="IsCodeInsight">True when the compile was for Code Insight.</param>
@@ -212,7 +237,7 @@ type
     /// <summary>Debounce window in milliseconds; multiple changes within this period trigger a single refresh pass.</summary>
     property DebounceMs: Integer read FDebounceMs write FDebounceMs;
     /// <summary>Semicolon-separated list of file extensions to monitor ( e.g. ".pas;.inc;.dfm" ).</summary>
-    property MonitoredExtensions: string read FMonitoredExtensions write FMonitoredExtensions;
+    property MonitoredExtensions: string read FMonitoredExtensions write SetMonitoredExtensions;
     /// <summary>When True a tray balloon is shown listing the refreshed files.</summary>
     property ShowNotifications: Boolean read FShowNotifications write FShowNotifications;
     /// <summary>Grace period in milliseconds after a project is loaded during which file changes are ignored.</summary>
@@ -284,7 +309,7 @@ begin
   FWatchedProjects  := TObjectDictionary<string, TWatchedProject>.Create( [ doOwnsValues ],
     TIStringComparer.Ordinal );
   FWatchedDirs      := TDictionary<string, Integer>.Create( TIStringComparer.Ordinal );
-  FRecentSaves      := TDictionary<string, UInt64>.Create( TIStringComparer.Ordinal );
+  FRecentSaves      := TDictionary<string, TIdeSavedFile>.Create( TIStringComparer.Ordinal );
 
   FFileWatcher      := TFileWatcher.Create;
   FFileWatcher.OnFileChanged := HandleFileChanged;
@@ -378,6 +403,25 @@ begin
     if Trim( Part ) <> '' then
       FExtensionSet.Add( LowerCase( Trim( Part ) ) );
   end;
+
+end;
+
+class function TExternalModMonitorConfig.IsProjectFile( const FileName: string ): Boolean;
+begin
+
+  var Ext           := ExtractFileExt( FileName );
+  Result            := SameText( Ext, '.dproj' ) or SameText( Ext, '.dpk' ) or SameText( Ext, '.dpr' ) or
+    SameText( Ext, '.groupproj' );
+
+end;
+
+procedure TExternalModMonitorConfig.SetMonitoredExtensions( const Value: string );
+begin
+
+  // The options page sets this and saves; the set was rebuilt only in the constructor,
+  // so a changed list took effect only after an IDE restart ( review 2026-12-10, paths M1 ).
+  FMonitoredExtensions := Value;
+  RebuildExtensionSet;
 
 end;
 
@@ -510,6 +554,10 @@ begin
     FFileWatcher.ClearWatches;
     FWatchedProjects.Clear;
     FWatchedDirs.Clear;
+    // Changes held for a refresh ( a debounce, or a compile in progress ) are dropped:
+    // switched off means no refresh at all.
+    FDebounceTimer.Enabled := False;
+    FPendingReloads.Clear;
     Shell_NotifyIcon( NIM_DELETE, @FNotifyIconData );
   end;
 
@@ -600,11 +648,25 @@ begin
   if ( not Assigned( Data ) ) or ( not Assigned( Data.Module ) ) then
     Exit;
 
-  // The change notification for the IDE's own write arrives shortly after the save; give
-  // it two seconds, then a change to the same file counts as external again.
-  var Deadline      := GetTickCount64 + 2000;
+  // Remember each file's write time as the IDE left it.  The change notification for this
+  // write arrives later ( queued to the main thread ) and is recognised by that time; a write
+  // by anything else changes the time and counts as external, however soon it comes.  A blind
+  // two-second window dropped such writes for good ( review 2026-12-10, paths M3 ).  The stamp
+  // is trusted for ten seconds only: a network share can report a cached write time for about
+  // that long, and a later notification with the same time is then refreshed ( harmless: the
+  // buffer is unmodified and the disk text is the same ).
   for var I := 0 to Data.Module.ModuleFileCount - 1 do
-    FRecentSaves.AddOrSetValue( Data.Module.ModuleFileEditors[ I ].FileName, Deadline );
+  begin
+    var SavedName   := Data.Module.ModuleFileEditors[ I ].FileName;
+    var Saved       : TIdeSavedFile;
+    if FileAge( SavedName, Saved.WriteTime ) then
+    begin
+      Saved.UntilTick := GetTickCount64 + 10000;
+      FRecentSaves.AddOrSetValue( SavedName, Saved );
+    end
+    else
+      FRecentSaves.Remove( SavedName );
+  end;
 
 end;
 
@@ -619,19 +681,13 @@ begin
     ofnFileOpened,
       ofnProjectDesktopLoad:
       begin
-        if SameText( ExtractFileExt( FileName ), '.dproj' ) or
-          SameText( ExtractFileExt( FileName ), '.dpk' ) or
-          SameText( ExtractFileExt( FileName ), '.dpr' ) or
-          SameText( ExtractFileExt( FileName ), '.groupproj' ) then
+        if IsProjectFile( FileName ) then
           StartWatchingProject( FileName );
       end;
 
     ofnFileClosing:
       begin
-        if SameText( ExtractFileExt( FileName ), '.dproj' ) or
-          SameText( ExtractFileExt( FileName ), '.dpk' ) or
-          SameText( ExtractFileExt( FileName ), '.dpr' ) or
-          SameText( ExtractFileExt( FileName ), '.groupproj' ) then
+        if IsProjectFile( FileName ) then
           StopWatchingProject( FileName );
       end;
   end;
@@ -654,8 +710,14 @@ begin
   if not IsCodeInsight then
   begin
     FCompiling      := False;
-    { Discard any changes detected during compilation }
-    FPendingReloads.Clear;
+    // Source changes held during the build are processed now; they were discarded before,
+    // leaving the buffer stale ( review 2026-12-10, paths M3 ).
+    if FPendingReloads.Count > 0 then
+    begin
+      FDebounceTimer.Enabled := False;
+      FDebounceTimer.Interval := FDebounceMs;
+      FDebounceTimer.Enabled := True;
+    end;
   end;
 
 end;
@@ -667,25 +729,32 @@ begin
   if not FActive then
     Exit;
 
-  if FCompiling then
-    Exit;
-
   if GetTickCount64 < FGraceUntilTick then
     Exit;
 
   if not IsMonitoredExtension( FileName ) then
     Exit;
 
-  // A change caused by the IDE's own save is not an external modification.
-  var SavedUntil: UInt64;
-  if ( FRecentSaves.TryGetValue( FileName, SavedUntil ) ) then
+  // During a build the project files may be written by the build itself ( the version
+  // number, for one ), so those changes are ignored; a source file is held until it ends.
+  if FCompiling and IsProjectFile( FileName ) then
+    Exit;
+
+  // A change caused by the IDE's own save is not an external modification: the file still
+  // has the write time it had when the save finished.
+  var Saved: TIdeSavedFile;
+  if FRecentSaves.TryGetValue( FileName, Saved ) then
   begin
-    if ( GetTickCount64 < SavedUntil ) then
+    var NowTime     : TDateTime;
+    if ( GetTickCount64 < Saved.UntilTick ) and FileAge( FileName, NowTime ) and ( NowTime = Saved.WriteTime ) then
       Exit;
     FRecentSaves.Remove( FileName );
   end;
 
   FPendingReloads.Add( FileName );
+
+  if FCompiling then
+    Exit;
 
   { Reset debounce timer }
   FDebounceTimer.Enabled := False;
@@ -705,11 +774,9 @@ begin
 
   FDebounceTimer.Enabled := False;
 
+  // A build started after the timer was armed: keep the changes, AfterCompile re-arms it.
   if FCompiling then
-  begin
-    FPendingReloads.Clear;
     Exit;
-  end;
 
   if GetTickCount64 < FGraceUntilTick then
   begin
@@ -734,9 +801,14 @@ begin
       if Module = nil then
         Continue;
 
-      { Skip if the user has unsaved changes in the editor }
+      { Skip if the user has unsaved changes in the editor ( or project options ) }
       if IsModuleModifiedInEditor( Module ) then
+      begin
+        // Say so: otherwise the stale buffer gives no sign that a change was held back.
+        OutputDebugString( PChar( 'DDevExtensions ExternalModMonitor: not refreshed, unsaved changes in the IDE - ' +
+          FileName ) );
         Continue;
+      end;
 
       try
         Module.Refresh( False );
@@ -798,6 +870,21 @@ begin
       end;
     end;
   end;
+
+  // Unsaved Project Options are not an editor change, so no editor reports them as
+  // Modified; a refresh would reload the project from disk and lose them ( for example
+  // after a command-line build bumps the build number in the .dproj ) ( review 2026-12-10,
+  // High #5 ).
+  var Project: IOTAProject;
+  if Supports( Module, IOTAProject, Project ) then
+    try
+      if Assigned( Project.ProjectOptions ) and Project.ProjectOptions.ModifiedState then
+        Result      := True;
+    except
+      // As above: when the IDE cannot tell us, never risk unsaved work.
+      on E: Exception do
+        Result      := True;
+    end;
 
 end;
 

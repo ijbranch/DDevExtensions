@@ -126,6 +126,26 @@ type
     /// <summary>With RemoveMissing on, an absent directory is dropped and an existing one kept.</summary>
     [ Test ]
     procedure TestRemoveMissingDropsOnlyAbsentDirectories;
+    /// <summary>
+    /// Proves cleanup never empties an output-folder value ( Package DCP Output, Package DPL
+    /// Output, HPP Output Directory ): a folder the compiler has not created yet is normal there,
+    /// and is not counted as missing; neither it nor a dead macro is removed, which wrote the
+    /// setting back empty ( review 2026-12-10, paths M2 ).
+    /// </summary>
+    /// <param name="APathType">The output-folder path type, as its ordinal.</param>
+    [ Test ]
+    [ NamedTestCase( 'PackageDCPOutput', '5' ) ]
+    [ NamedTestCase( 'PackageDPLOutput', '6' ) ]
+    [ NamedTestCase( 'HPPOutputDirectory', '3' ) ]
+    procedure TestRemoveMissingKeepsMissingOutputFolder( APathType: Integer );
+    /// <summary>
+    /// Proves an entry using a macro this IDE defines but the other IDE defines DIFFERENTLY is left
+    /// alone: judged with this IDE's value, <c>$(X)\Lib</c> looked like a duplicate of a literal path
+    /// that is a different folder in the other IDE, so removing that literal broke the other IDE
+    /// ( review 2026-12-10, High #4 ).
+    /// </summary>
+    [ Test ]
+    procedure TestDefinedButDivergentMacroIsLeftAlone;
   end;
 
 implementation
@@ -1059,6 +1079,64 @@ begin
     Assert.AreEqual( 1, Analysis.DropCount, 'exactly the missing directory is marked' );
     Assert.AreEqual( Existing, Analysis.Sets[ 0 ].BuildResult, 'the existing directory is kept, the missing one dropped' );
   finally
+    Analysis.Free;
+    Macros.Free;
+  end;
+end;
+
+procedure TTestPathCompactor.TestRemoveMissingKeepsMissingOutputFolder( APathType: Integer );
+var
+  Macros            : TStringList;
+  Analysis          : TPathCompactorAnalysis;
+begin
+  var PathType      := TLibraryPathType( APathType );
+  Assert.IsTrue( PathType in [ lptHPPOutputDirectory, lptPackageDCPOutput, lptPackageDPLOutput ],
+    'the test case names an output-folder type' );
+  var Missing       := TPath.Combine( ExcludeTrailingPathDelimiter( TPath.GetTempPath ),
+    'DDevExt-missing-' + TGUID.NewGuid.ToString );
+  Macros            := MakeMacros( [ ] );
+  Analysis          := MakeAnalysis( Macros );
+  try
+    Analysis.CheckExistence := True;
+    Analysis.RemoveMissing := True;
+    Analysis.RemoveUndefinedMacros := True;
+    Analysis.AddPathSet( 'Win64', PathType, Missing );
+    Analysis.AddPathSet( 'Win32', PathType, '$(DDEVEXT_NO_SUCH_MACRO)\Out' );
+    Analysis.Analyse;
+    Assert.AreEqual( 0, Analysis.DropCount, 'neither a missing folder nor a dead macro is removed from an output folder' );
+    Assert.AreEqual( 0, Analysis.MissingCount, 'a folder not created yet is not reported as missing' );
+    Assert.AreEqual( Missing, Analysis.Sets[ 0 ].BuildResult, 'the output folder value is kept' );
+    Assert.AreEqual( '$(DDEVEXT_NO_SUCH_MACRO)\Out', Analysis.Sets[ 1 ].BuildResult,
+      'the dead-macro output folder value is kept' );
+  finally
+    Analysis.Free;
+    Macros.Free;
+  end;
+end;
+
+procedure TTestPathCompactor.TestDefinedButDivergentMacroIsLeftAlone;
+var
+  Macros, Divergent : TStringList;
+  Analysis          : TPathCompactorAnalysis;
+begin
+  // INDYX is defined here as D:\Indy64; the other IDE defines it as another folder.
+  Macros            := MakeMacros( [ 'INDYX=D:\Indy64' ] );
+  Analysis          := MakeAnalysis( Macros );
+  Divergent         := TStringList.Create;
+  try
+    Divergent.Add( 'INDYX' );
+    Analysis.SetDivergentNames( Divergent );
+    Analysis.RemoveDuplicates := True;
+    Analysis.AddPathSet( 'Win64', lptSearchPath, '$(INDYX)\Lib;D:\Indy64\Lib' );
+    // The literal first: the macro entry must not be taken as its duplicate either.
+    Analysis.AddPathSet( 'Win32', lptSearchPath, 'D:\Indy64\Lib;$(INDYX)\Lib' );
+    Analysis.Analyse;
+    Assert.AreEqual( 0, Analysis.DropCount, 'no entry is removed: they differ in the other IDE' );
+    Assert.AreEqual( 2, Analysis.DivergentMacroCount, 'each macro entry is reported as divergent' );
+    Assert.AreEqual( '$(INDYX)\Lib;D:\Indy64\Lib', Analysis.Sets[ 0 ].BuildResult, 'the value is unchanged' );
+    Assert.AreEqual( 'D:\Indy64\Lib;$(INDYX)\Lib', Analysis.Sets[ 1 ].BuildResult, 'the value is unchanged' );
+  finally
+    Divergent.Free;
     Analysis.Free;
     Macros.Free;
   end;

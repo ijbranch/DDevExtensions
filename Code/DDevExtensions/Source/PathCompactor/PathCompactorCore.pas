@@ -69,6 +69,10 @@ type
     /// <summary>Returns a user-facing display name for the path type.</summary>
     /// <returns>The display name, such as "Library Path".</returns>
     function ToDisplayName: string;
+    /// <summary>Tells whether the value names one folder the compiler writes to, not a list it reads.</summary>
+    /// <returns>True for Package DCP Output, Package DPL Output and HPP Output Directory.</returns>
+    /// <remarks>Such a folder may not exist until the first build creates it, so it is never "missing".</remarks>
+    function IsOutputFolder: Boolean;
   end;
 
   /// <summary>Raised when the compactor is asked to do something it must refuse.</summary>
@@ -99,9 +103,9 @@ type
     /// <summary>References a macro that resolves nowhere at all — not deferred, simply dead.</summary>
     UndefinedMacro: Boolean;
     /// <summary>
-    /// References a macro this IDE cannot resolve but the other IDE bitness can.
-    /// Reported, never removed: the entry is live in the other IDE, so the fix
-    /// is to define the variable in both lists, not to delete the entry.
+    /// References a macro that does not resolve the same in both IDE bitnesses ( one list
+    /// only, or different values ).  Reported and left as it is: the entry is live in the
+    /// other IDE, so the fix is to define the variable the same in both lists.
     /// </summary>
     DivergentMacro: Boolean;
     /// <summary>Proposed replacement for Raw; empty means unchanged.</summary>
@@ -229,6 +233,10 @@ type
     procedure RewriteEntries;
     /// <summary>Marks entries for removal according to the RemoveDuplicates/RemoveMissing flags.</summary>
     procedure ApplyHygiene;
+    /// <summary>Tells whether a raw entry references any macro named by <c>SetDivergentNames</c>.</summary>
+    /// <param name="ARaw">The entry as stored.</param>
+    /// <returns>True when one of its <c>$(NAME)</c> references is a divergent name.</returns>
+    function UsesDivergentMacro( const ARaw: string ): Boolean;
 
     /// <summary>Stored length of AEntry's raw text once AAcceptedSet has been applied.</summary>
     /// <param name="AEntry">The entry to measure.</param>
@@ -268,12 +276,12 @@ type
     /// <param name="ANames">The names that must never be redefined.</param>
     procedure SetReservedNames( ANames: TStrings );
     /// <summary>
-    /// Supplies the macro names the OTHER IDE bitness defines but this one does
-    /// not. An entry using one of these is flagged <c>DivergentMacro</c> rather
-    /// than <c>UndefinedMacro</c>, and is never removed by cleanup — it still
-    /// resolves in the other IDE, so deleting it would break that IDE.
+    /// Supplies the macro names that do not resolve the same in both IDE bitnesses ( defined
+    /// in one list only, or in both with different values ). An entry using one of these is
+    /// flagged <c>DivergentMacro</c> and made opaque: never removed, never counted as a
+    /// duplicate and never rewritten, because this IDE's value says nothing about the other's.
     /// </summary>
-    /// <param name="ANames">The macro names only the other IDE bitness defines.</param>
+    /// <param name="ANames">The macro names that resolve differently, or only, in one IDE bitness.</param>
     procedure SetDivergentNames( ANames: TStrings );
     /// <summary>
     /// Restricts which existing macros may be reused for a prefix. Without this call any
@@ -541,6 +549,11 @@ end;
 function TLibraryPathTypeHelper.ToDisplayName: string;
 begin
   Result            := PathTypeDisplayNames[ Self ];
+end;
+
+function TLibraryPathTypeHelper.IsOutputFolder: Boolean;
+begin
+  Result            := Self in [ lptHPPOutputDirectory, lptPackageDCPOutput, lptPackageDPLOutput ];
 end;
 
 { Unit-level helpers }
@@ -996,6 +1009,23 @@ begin
   FSets.Add( TPathSet.Create( APlatformName, APathType, AValue ) );
 end;
 
+function TPathCompactorAnalysis.UsesDivergentMacro( const ARaw: string ): Boolean;
+var
+  Start, Stop       : Integer;
+begin
+  Result            := False;
+  Start             := Pos( '$(', ARaw );
+  while Start > 0 do
+  begin
+    Stop            := Pos( ')', ARaw, Start + 2 );
+    if Stop = 0 then
+      Exit;
+    if FDivergentNames.IndexOf( Copy( ARaw, Start + 2, Stop - Start - 2 ) ) >= 0 then
+      Exit( True );
+    Start           := Pos( '$(', ARaw, Stop + 1 );
+  end;
+end;
+
 procedure TPathCompactorAnalysis.ExpandEntries;
 var
   SetIndex, I       : Integer;
@@ -1019,6 +1049,20 @@ begin
         ContainsText( Entries[ I ].Raw, '$(Config)' ) or
         ContainsText( Entries[ I ].Raw, '$(LangDir)' ) or
         ( not FBakePlatformMacro and ContainsText( Entries[ I ].Raw, '$(Platform)' ) );
+
+      // A macro the other IDE bitness defines differently ( or only it defines ) cannot be
+      // judged with this IDE's value: two entries that are duplicates here may be different
+      // folders there, and a rewrite would bake this IDE's folder into both.  Such an entry
+      // is left exactly as it is ( review 2026-12-10, High #4 ).
+      if not Entries[ I ].Opaque and UsesDivergentMacro( Entries[ I ].Raw ) then
+      begin
+        Entries[ I ].Opaque := True;
+        Entries[ I ].UndefinedMacro := False;
+        Entries[ I ].DivergentMacro := True;
+        Entries[ I ].Expanded := Trim( Entries[ I ].Raw );
+        Entries[ I ].Exists := False;
+        Continue;
+      end;
 
       Expanded      := ExpandLibraryMacros( Entries[ I ].Raw, FMacros );
 
@@ -1424,6 +1468,13 @@ begin
     begin
       Entries[ I ].Drop := False;
 
+      // An output folder is one value the compiler writes to: nothing is ever removed
+      // from it, or the setting would be written back empty.  A folder not created yet
+      // is normal ( review 2026-12-10, paths M2 ), and a dead macro there is a setting
+      // to correct, not to blank.
+      if PathSet.PathType.IsOutputFolder then
+        Continue;
+
       // A dead macro reference is removable even though it is opaque — there is
       // nothing behind it to preserve. A DIVERGENT one never is.
       if FRemoveUndefinedMacros and Entries[ I ].UndefinedMacro then
@@ -1620,6 +1671,9 @@ begin
 
   for SetIndex := 0 to FSets.Count - 1 do
   begin
+    // An output folder not created yet is normal, not "missing" ( see ApplyHygiene ).
+    if FSets[ SetIndex ].PathType.IsOutputFolder then
+      Continue;
     Entries         := FSets[ SetIndex ].Entries;
     for I := Low( Entries ) to High( Entries ) do
       if not Entries[ I ].Opaque and not Entries[ I ].Exists then

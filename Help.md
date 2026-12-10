@@ -1,6 +1,6 @@
 # DDevExtensions Help Guide
 
-Version 3.26.26 | Comprehensive Feature Reference
+Version 3.26.27 | Comprehensive Feature Reference
 
 ---
 
@@ -1856,20 +1856,20 @@ On the 64-bit IDE, when a bound key falls through unhandled, DDevExtensions appl
 
 When a project is opened, the monitor begins watching its directory using the Windows `ReadDirectoryChangesW` API on a background thread. When a monitored file is modified externally (e.g., by an AI assistant, version control operation, or another editor), the change is detected and the file is silently refreshed in the IDE via `IOTAModule.Refresh`.
 
-Since 3.24.16 it watches the folder of every unit in the open projects, not only the project folder (each folder once, however many projects share it), through an I/O completion port, so there is no limit of 62 folders.  It re-syncs with the open projects every 5 seconds, which also attaches save tracking to modules opened since; counts saves made by rename or delete-and-recreate; notices `.dfm`-only changes; and ignores the IDE's own saves.  On the 64-bit IDE, where the IDE notifier is not registered, newly opened projects are picked up by that re-sync within a few seconds, and files changed during a compile are not held back until it ends.
+Since 3.24.16 it watches the folder of every unit in the open projects, not only the project folder (each folder once, however many projects share it), through an I/O completion port, so there is no limit of 62 folders.  It re-syncs with the open projects every 5 seconds, which also attaches save tracking to modules opened since; counts saves made by rename or delete-and-recreate; notices `.dfm`-only changes; and ignores the IDE's own saves.  Since 3.26.27 an IDE save is recognised by the file's write time, not by a two-second window, so another program's write straight after a save is still picked up (on a network share, which can report a cached write time, the save is trusted for ten seconds).  Switching the monitor off drops the changes waiting to be refreshed.  On the 64-bit IDE, where the IDE notifier is not registered, newly opened projects are picked up by that re-sync within a few seconds, and files changed during a compile are not held back until it ends.
 
 #### Options
 
 - **Active**: Enable or disable the monitor. Turn off if Embarcadero fixes the IDE's own detection.
 - **Debounce interval (ms)**: Time to wait after the last detected change before refreshing (default: 200ms). Prevents reload storms during batch operations like `git checkout`.
-- **Monitored extensions**: Semicolon-separated list of file extensions to monitor (default: `.pas;.inc;.dfm;.dproj;.dpk`).
+- **Monitored extensions**: Semicolon-separated list of file extensions to monitor (default: `.pas;.inc;.dfm;.dpr;.dproj;.dpk`).  Since 3.26.27 a change applies when the options are saved; before, it needed an IDE restart.
 - **Show notification on refresh** (New in 3.13.4): When enabled, a Windows balloon notification appears listing the filenames that were refreshed. Shows up to 5 filenames with a summary for additional files. Enabled by default.
 - **Load grace period (ms)** (New in 3.13.5): Time to suppress file change events after a project is opened (default: 3000ms). Prevents spurious notifications caused by the IDE normalising `.dproj` files during project group loading. Minimum 500ms.
 
 #### Safety Features
 
-- **Unsaved changes protected**: Files with unsaved editor changes are never silently overwritten.  Since 3.24.16 every module editor is checked (form designer and project included), not only source editors.
-- **Compile suppression**: Monitoring is automatically suppressed during compilation to avoid false-positive reloads from intermediate build artifacts.
+- **Unsaved changes protected**: Files with unsaved editor changes are never silently overwritten.  Since 3.24.16 every module editor is checked (form designer and project included), not only source editors.  Since 3.26.27 a project with unsaved Project Options is not refreshed either: no editor reports those as modified, so a `.dproj` written by a command-line build (a new build number) reloaded the project and lost them.  A refresh held back for unsaved changes is logged (`OutputDebugString`, visible in DebugView).
+- **Compile suppression**: During a compile, changes to project files (`.dproj`, `.dpr`, `.dpk`, `.groupproj`), which the build itself may write, are ignored.  Since 3.26.27 changes to other files are held and refreshed when the compile ends; before, they were dropped and the editor kept the old text.  32-bit IDE only (see the 64-bit limits above).
 - **Project load grace period**: File change events arriving within the grace period after project load are silently discarded, preventing spurious notifications from IDE-initiated file writes.
 - **Reference counting**: Multiple open projects sharing the same directory only create one watch.
 
@@ -2190,7 +2190,7 @@ If you are hitting the compiler command-line limit, macro substitution will not 
 All three removals are **opt-in and unticked by default**:
 
 - **Remove duplicate entries** - compares expanded, normalised paths case-insensitively, within one path set only. Stronger than the Path Sorter's own check, which compares raw text and so cannot see `$(BDS)\source` and the equivalent literal path as the same directory.
-- **Remove entries whose directory is missing** - platform-conditional folders are legitimately absent, and a folder on a disconnected share is not dead.
+- **Remove entries whose directory is missing** - platform-conditional folders are legitimately absent, and a folder on a disconnected share is not dead.  Since 3.26.27 it never removes Package DCP Output, Package DPL Output or HPP Output Directory: each names one folder the compiler creates, so a missing one is normal, and removing it wrote the setting back empty.
 - **Remove entries whose macro is undefined (dead)** - the macro resolves nowhere at all.
 
 Two safeguards apply to every removal:
@@ -2203,6 +2203,8 @@ Two safeguards apply to every removal:
 RAD Studio keeps **two** independent user-variable lists - `Environment Variables` for the 32-bit IDE and `Environment Variables x64` for the 64-bit one - while the `Library\<Platform>` keys those macros resolve are shared between both IDEs.
 
 A macro that this IDE cannot resolve but the other one can is therefore **not dead**: the entry still works in the other IDE. Such entries are reported as **divergent** and are never removed. The correct repair is to define the variable in both lists, which is what Apply does for every variable the Compactor creates.
+
+Since 3.26.27 a macro is also divergent when both lists define it with **different values** (or only this IDE's list defines it), and so are `$(ProgramFiles)`, `$(CommonProgramFiles)` and the `PROCESSOR_ARCHITECTURE` variables, which Windows sets differently for a 32-bit and a 64-bit process, and any variable whose value uses one of these.  An entry using any of them is left exactly as it is: never removed, never counted as a duplicate and never rewritten, because this IDE's value says nothing about where it points in the other IDE.  Before, `$(X)\Lib` and a literal path to the same folder here counted as duplicates, and removing one could break the other IDE.
 
 #### Backup and rollback
 
