@@ -172,8 +172,23 @@ end;
 
 class procedure TFormDecirculariser.CloseInstance;
 begin
-  if FormInstance <> nil then
-    FreeAndNil( FormInstance );
+  if FormInstance = nil then
+    Exit;
+
+  var oForm         := FormInstance;
+  FormInstance      := nil;
+
+  if oForm.FScanning then
+  begin
+    // The work is still on the stack (this call arrived through its message pump): freeing the form
+    // now would free its state under it.  Stop the work and let it release the form as it unwinds.  That
+    // is safe only if the plug-in's code is still loaded when the work unwinds; an unload cannot be
+    // refused or postponed from here.
+    oForm.FCancelRequested := True;
+    oForm.Hide;
+  end
+  else
+    oForm.Free;
 end;
 
 procedure TFormDecirculariser.FormClose( Sender: TObject; var Action: TCloseAction );
@@ -280,6 +295,10 @@ begin
     btnScan.Enabled := True;
     Screen.Cursor   := crDefault;
     UpdateButtons;
+    // CloseInstance arrived during the scan: the form is no longer the singleton and must go.  A
+    // caller checks FormInstance before touching the form again or pumping messages.
+    if FormInstance <> Self then
+      Release;
   end;
 end;
 
@@ -477,7 +496,10 @@ begin
       Exit;
 
     { The list may be stale: re-analyse what is in the editors now and delete only what is still dead. }
-    if ( not RunScan ) then
+    var bScanned    := RunScan;
+    if FormInstance <> Self then
+      Exit; // closed during the scan: released
+    if ( not bScanned ) then
     begin
       if ( GetActiveProject = nil ) then
         ShowMessage( 'No active project.' );
@@ -519,6 +541,8 @@ begin
       Inc( iRemoved, RemoveDeadEntries( FilePair.Key, FilePair.Value.ToStringArray, Failures ) );
 
     RunScan;
+    if FormInstance <> Self then
+      Exit; // closed during the scan: released
 
     sMsg            := Format( '%d entry(ies) removed. The changed units are modified in the editor, not saved: ' +
       'compile to confirm, then save them, or undo with Ctrl+Z.', [ iRemoved ] );

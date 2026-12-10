@@ -127,6 +127,9 @@ type
     FSortColumn: Integer;
     /// <summary>True for ascending sort, False for descending.</summary>
     FSortAscending: Boolean;
+    /// <summary>Refills the category filter from the scanner's configured patterns, keeping the selection
+    /// when its pattern is still configured.</summary>
+    procedure FillCategories;
     /// <summary>Rebuilds the list view from FTodoItems applying the active filters.</summary>
     procedure PopulateList;
     /// <summary>Scanner progress callback that updates the status label.</summary>
@@ -154,7 +157,7 @@ implementation
 {$R *.dfm}
 
 uses
-  ToolsAPIHelpers, IdeUnitSource;
+  System.Math, ToolsAPIHelpers, IdeUnitSource;
 
 function SafeGetSubItem( Item: TListItem; Index: Integer ): string;
 begin
@@ -184,8 +187,23 @@ end;
 class procedure TFormTodoAggregator.CloseInstance;
 begin
 
-  if ( FormInstance <> nil ) then
-    FreeAndNil( FormInstance );
+  if FormInstance = nil then
+    Exit;
+
+  var oForm         := FormInstance;
+  FormInstance      := nil;
+
+  if oForm.FScanning then
+  begin
+    // The work is still on the stack (this call arrived through its message pump): freeing the form
+    // now would free its state under it.  Stop the work and let it release the form as it unwinds.  That
+    // is safe only if the plug-in's code is still loaded when the work unwinds; an unload cannot be
+    // refused or postponed from here.
+    oForm.FCancelRequested := True;
+    oForm.Hide;
+  end
+  else
+    oForm.Free;
 
 end;
 
@@ -206,6 +224,24 @@ begin
 
 end;
 
+procedure TFormTodoAggregator.FillCategories;
+begin
+  { The configured patterns, not a fixed six: a custom tag must be selectable too. }
+  var sSelected     := '';
+  if cboCategory.ItemIndex > 0 then
+    sSelected       := cboCategory.Items[ cboCategory.ItemIndex ];
+  cboCategory.Items.BeginUpdate;
+  try
+    cboCategory.Items.Clear;
+    cboCategory.Items.Add( '(All)' );
+    for var sPattern in FScanner.PatternNames do
+      cboCategory.Items.Add( sPattern );
+  finally
+    cboCategory.Items.EndUpdate;
+  end;
+  cboCategory.ItemIndex := Max( 0, cboCategory.Items.IndexOf( sSelected ) );
+end;
+
 procedure TFormTodoAggregator.FormCreate( Sender: TObject );
 begin
 
@@ -213,15 +249,6 @@ begin
   FSortColumn       := 0;
   FSortAscending    := True;
 
-  // Set up category filter
-  cboCategory.Items.Add( '(All)' );
-  cboCategory.Items.Add( 'TODO' );
-  cboCategory.Items.Add( 'FIXME' );
-  cboCategory.Items.Add( 'HACK' );
-  cboCategory.Items.Add( 'BUG' );
-  cboCategory.Items.Add( 'NOTE' );
-  cboCategory.Items.Add( 'XXX' );
-  cboCategory.ItemIndex := 0;
 
   // Set up priority filter
   cboPriority.Items.Add( '(All)' );
@@ -233,6 +260,7 @@ begin
   // Load patterns from plugin config
   if TodoAggregatorPlugin <> nil then
     FScanner.SetPatterns( TodoAggregatorPlugin.Patterns );
+  FillCategories;
 
 end;
 
@@ -301,6 +329,7 @@ begin
     // singleton, so Options edits made while it stays open must take effect.
     if ( TodoAggregatorPlugin <> nil ) then
       FScanner.SetPatterns( TodoAggregatorPlugin.Patterns );
+    FillCategories;
     try
       FTodoItems    := ScanProjectTodos( FScanner, Project, ScannerProgress );
     except
@@ -325,6 +354,9 @@ begin
     btnScan.Visible := True;
     btnScan.Enabled := True;
     Screen.Cursor   := crDefault;
+    // CloseInstance arrived during the scan: the form is no longer the singleton and must go.
+    if FormInstance <> Self then
+      Release;
   end;
 
 end;

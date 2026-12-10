@@ -13,7 +13,7 @@ VCL and the IDE so they can be tested outside it.
 | `TestProjectGroupSorterDUnitX.pas` | `ProjectGroupSorterCore` - `.groupproj` sorting | 17 |
 | `TestLibraryPathBackupsDUnitX.pas` | `LibraryPathBackups` - shared backup history, legacy import, quarantine | 6 |
 | `TestUsesClauseManagerCoreDUnitX.pas` | `UsesClauseManagerCore` - uses-clause placement and entry-by-entry rewrite | 61 |
-| `TestDecirculariserCoreDUnitX.pas` | `DecirculariserCore` - circular reference analysis, start-up code, must-keep units, form links, `RemoveUsesEntry`, `UsesEditBetween` | 57 |
+| `TestDecirculariserCoreDUnitX.pas` | `DecirculariserCore` - circular reference analysis, start-up code, must-keep units, form links, `RemoveUsesEntry`, `UsesEditBetween` | 58 |
 | `TestMethodSeparatorsCoreDUnitX.pas` | `MethodSeparatorsCore` - method separator scan and colours | 25 |
 | `TestDelphiLexerDUnitX.pas` | `DelphiLexer` - token kinds, line/column contract | 15 |
 | `TestDelphiParserContainersDUnitX.pas` | `DelphiParserContainers` - hashtable, lists, dictionary | 5 |
@@ -24,7 +24,7 @@ VCL and the IDE so they can be tested outside it.
 | `TestCodeQualityCoreDUnitX.pas` | `CodeQualityCore` - Code Quality Analyser: missing try/finally, commented-out code | 8 |
 | `TestCodeStyleCoreDUnitX.pas` | `CodeStyleCore` - Code Style Checker: nesting, long methods, field and variable prefixes, unit scope names, parameter-list length, file order | 19 |
 | `TestUnreachableCodeCoreDUnitX.pas` | `UnreachableCodeCore` - Unreachable Code Detector scan | 14 |
-| `TestUnusedUnitCoreDUnitX.pas` | `UnusedUnitCore` - Unused Unit Detector analysis, form words | 16 |
+| `TestUnusedUnitCoreDUnitX.pas` | `UnusedUnitCore` - Unused Unit Detector analysis, form words | 17 |
 | `TestEmptyEventHandlerCoreDUnitX.pas` | `EmptyEventHandlerCore` - Empty Event Handler Detector analysis | 4 |
 | `TestUnitMetricsDUnitX.pas` | `UnitMetrics` - LOC and cyclomatic complexity | 4 |
 | `TestExcelExportDUnitX.pas` | `FrmExcelExport.ExcelCellText` - formula escaping | 12 |
@@ -37,14 +37,14 @@ VCL and the IDE so they can be tested outside it.
 | `TestSimpleXmlDocDUnitX.pas` | `SimpleXmlDoc` - load and save | 4 |
 | `TestFileWatcherDUnitX.pas` | `FileWatcher` - more than 62 folders, rename saves | 3 |
 | `TestHookingDUnitX.pas` | `Hooking` - prologue lengths, `CodeRestore`, full-replace hooks, patch bytes | 6 |
-| `TestTodoAggregatorCoreDUnitX.pas` | `TodoAggregatorCore` - TODO/FIXME tag recognition | 7 |
+| `TestTodoAggregatorCoreDUnitX.pas` | `TodoAggregatorCore` - TODO/FIXME tag recognition | 9 |
 | `TestDfmPasConsistencyCoreDUnitX.pas` | `DfmPasConsistencyCore` - DFM/PAS comparison | 9 |
 | `TestDependencyViewerCoreDUnitX.pas` | `DependencyViewerCore` - conditionals, cycles, layer rules | 13 |
 | `TestImportHookingDUnitX.pas` | `ImportHooking` - import redirection and restoration | 3 |
 | `TestParallelBuildCoreDUnitX.pas` | `ParallelBuildCore` - `.dproj` resolution, build plan and schedule, command lines, EurekaLog rules | 44 |
 | `TestParallelBuildRunnerDUnitX.pas` | `ParallelBuildRunner` - real processes, co-ordinator, cancel | 29 |
 | `TestStartParameterClassesDUnitX.pas` | `StartParameterClasses` - `.params` file macros round-trip, resolved values stay current | 8 |
-| | **Total** | **586 on Win64 ( 2026-12-11 )** |
+| | **Total** | **590 on Win64 ( 2026-12-11 )** |
 
 Some of these units are not RTL-only cores (`VirtTreeHandler`, `FrmExcelExport`, `Hooking`, `ImportHooking`, `FileWatcher`):
 the fixtures test them in-process without the IDE.
@@ -192,7 +192,7 @@ This copies 5 production DFM files from `E:\DBiWorkflow Development` to `TestDat
 
 ## Test Results
 
-**✅ All 41 DFM-parser tests passing** (586 tests across the whole suite on Win64, all passing, 2026-12-11):
+**✅ All 41 DFM-parser tests passing** (590 tests across the whole suite on Win64, all passing, 2026-12-11):
 - Synthetic test cases covering all DFM features
 - Real-world production DFM files from DBiWorkflow (5 files, 67 KB total)
 

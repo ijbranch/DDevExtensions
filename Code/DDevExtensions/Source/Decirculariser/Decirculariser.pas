@@ -102,7 +102,7 @@ var
 implementation
 
 uses
-  UsesClauseManagerCore, ToolsAPIHelpers, IdeUnitSource,
+  Vcl.Dialogs, UsesClauseManagerCore, ToolsAPIHelpers, IdeUnitSource,
   FrmDecirculariser, FrmeOptionPageDecirculariser;
 
 function AddProjectUnits( const AProject: IOTAProject; AAnalyser: TDecirculariser;
@@ -253,6 +253,11 @@ end;
 
 procedure TDecirculariserPlugin.MenuItemClick( Sender: TObject );
 begin
+  if not FEnabled then
+  begin
+    ShowMessage( 'The Decirculariser is disabled. Enable it in the DDevExtensions options.' );
+    Exit;
+  end;
   ShowDecirculariser;
 end;
 

@@ -2487,7 +2487,8 @@ Add priority in parentheses:
 
 #### Features
 
-- Filter by category (TODO, FIXME, etc.)
+- Filter by category: the list holds the configured patterns, custom ones included (since 3.26.34)
+- A tag on a later line of a `{ }` or `(* *)` comment is listed, and opened, at its own line (since 3.26.34)
 - Filter by priority (High, Medium, Low)
 - Sortable columns
 - Double-click to navigate to source
@@ -2531,7 +2532,7 @@ Default patterns: `TODO,FIXME,HACK,BUG,NOTE,XXX`
 - Smart detection that ignores conditional terminators
 - Filter results by reason type
 - Double-click to navigate to source
-- Export to CSV
+- Export to CSV: the rows shown, in the order shown (since 3.26.34)
 
 #### What It Detects
 
@@ -2692,7 +2693,7 @@ This is a static analysis tool and is not perfect. It may not catch all cases of
 
 **Purpose:** Finds units in uses clauses that aren't actually referenced in code.
 
-**Default:** OFF
+**Default:** ON
 
 **Location:** Options > DDevExtensions > Unused Unit Detector
 
@@ -2802,7 +2803,7 @@ The Uses Clause Manager works in three steps:
 1. **Open a Pascal unit** in the editor
 2. **Open Uses Clause Manager** via Tools menu
 3. **Click "Build Database"** (first time only)
-   - Shows progress as it scans units
+   - Shows progress as it scans units; the button reads **Cancel** meanwhile, and a cancelled build leaves no database (since 3.26.34)
    - Shows summary when complete (e.g., "Database built: 450 units scanned")
    - Database is cached for subsequent analyses
 4. **Click "Analyse Unit"**
@@ -2813,7 +2814,7 @@ The Uses Clause Manager works in three steps:
    - Units marked for change have different current/recommended sections
 6. **Apply changes** using one of two methods:
    - **"Apply Changes" button** - applies all recommendations at once
-   - **Right-click → "Move to Recommended Section"** - moves only selected unit(s)
+   - **Right-click → "Move to Recommended Section"** - moves only selected unit(s), after asking (since 3.26.34)
    - Both methods support undo (Ctrl+Z)
 
 **How changes are written (since 3.24.16):** moves are planned entry by entry against the editor's current text, re-analysed before applying and checked again after the confirmation.  Only the uses-clause text is rewritten, in one undoable edit with the buffer's own line breaks, so `{$IFDEF}` blocks, comments and `in '...'` paths survive, and an entry's own-line `//` comment moves with it.  A missing clause is created (but not after an include directive that may hold one).  A clause shape that cannot be edited safely is refused with the reason, and a write that fails part-way says so and points to Undo.

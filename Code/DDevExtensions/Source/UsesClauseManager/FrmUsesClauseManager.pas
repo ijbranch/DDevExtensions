@@ -135,6 +135,11 @@ type
     /// <summary>True while the exports-database build is running; used to veto closing the form mid-build
     /// (the build pumps the message queue via DBProgress).</summary>
     FBusy: Boolean;
+    /// <summary>Set by Cancel, or by <see cref="CloseInstance"/> mid-build, to stop the database build at the
+    /// next unit.</summary>
+    FCancelRequested: Boolean;
+    /// <summary>The exports database, taken from the plug-in when it unloaded mid-work; freed with the form.</summary>
+    FOwnedDB: TUnitExportsDatabase;
     /// <summary>Refreshes the list view from <see cref="FPlacements"/>.</summary>
     procedure PopulateList;
     /// <summary>Database OnProgress callback that updates the progress label.</summary>
@@ -205,9 +210,27 @@ end;
 
 class procedure TFormUsesClauseManager.CloseInstance;
 begin
-  // FormClose clears FormInstance only on a user close; freeing here leaves nothing behind.
-  if FormInstance <> nil then
-    FreeAndNil( FormInstance );
+  if FormInstance = nil then
+    Exit;
+
+  var oForm         := FormInstance;
+  FormInstance      := nil;
+
+  if oForm.FBusy then
+  begin
+    // The work is still on the stack (this call arrived through its message pump): freeing the form
+    // now would free its state under it.  Stop the work and let it release the form as it unwinds.  That
+    // is safe only if the plug-in's code is still loaded when the work unwinds; an unload cannot be
+    // refused or postponed from here.
+    // The plug-in is freed when this returns, and the work reads its exports database: the form
+    // takes the database and frees it with itself.
+    if UsesClauseManagerPlugin <> nil then
+      oForm.FOwnedDB := UsesClauseManagerPlugin.DetachExportsDB;
+    oForm.FCancelRequested := True;
+    oForm.Hide;
+  end
+  else
+    oForm.Free;
 end;
 
 procedure TFormUsesClauseManager.FormClose( Sender: TObject; var Action: TCloseAction );
@@ -237,6 +260,7 @@ end;
 procedure TFormUsesClauseManager.FormDestroy( Sender: TObject );
 begin
   ClearPlacements;
+  FreeAndNil( FOwnedDB );
   if FormInstance = Self then
     FormInstance    := nil;
 end;
@@ -246,6 +270,9 @@ begin
   if Sender is TUnitExportsDatabase then
     lblProgress.Caption := 'Building database: ' + TUnitExportsDatabase( Sender ).ProgressFileName;
   Application.ProcessMessages;
+  { Stop on Cancel, and when the IDE is closing: the pump above swallowed its WM_QUIT. }
+  if FCancelRequested or Application.Terminated then
+    Abort;
 end;
 
 procedure TFormUsesClauseManager.btnCloseClick( Sender: TObject );
@@ -290,6 +317,13 @@ procedure TFormUsesClauseManager.btnBuildDBClick( Sender: TObject );
 var
   Project           : IOTAProject;
 begin
+  // During a build the button reads "Cancel".
+  if FBusy then
+  begin
+    FCancelRequested := True;
+    Exit;
+  end;
+
   Project           := GetActiveProject;
   if Project = nil then
   begin
@@ -300,9 +334,13 @@ begin
   if UsesClauseManagerPlugin = nil then
     Exit;
 
+  { Held for the whole build: the plug-in may unload through the message pump ( CloseInstance ). }
+  var oDB           := UsesClauseManagerPlugin.ExportsDB;
+  var sCaption      := btnBuildDB.Caption;
   Screen.Cursor     := crHourGlass;
-  btnBuildDB.Enabled := False;
+  btnBuildDB.Caption := '&Cancel';
   btnAnalyze.Enabled := False;
+  FCancelRequested  := False;
   FBusy             := True;
   try
     lblProgress.Caption := 'Building exports database...';
@@ -310,17 +348,26 @@ begin
     lblSummary.Visible := False;
     Application.ProcessMessages;
 
-    UsesClauseManagerPlugin.ExportsDB.BuildFromSearchPath( Project, DBProgress );
+    try
+      { A cancelled build leaves no database ( BuildFromSearchPath clears it ). }
+      oDB.BuildFromSearchPath( Project, DBProgress );
+      lblSummary.Caption := Format( 'Database built: %d units scanned. Ready to analyse.', [ oDB.UnitCount ] );
+    except
+      on EAbort do
+        lblSummary.Caption := 'Database build cancelled.';
+    end;
 
     lblProgress.Visible := False;
-    lblSummary.Caption := Format( 'Database built: %d units scanned. Ready to analyse.',
-      [ UsesClauseManagerPlugin.ExportsDB.UnitCount ] );
     lblSummary.Visible := True;
   finally
     FBusy           := False;
-    btnBuildDB.Enabled := True;
+    btnBuildDB.Caption := sCaption;
     btnAnalyze.Enabled := True;
     Screen.Cursor   := crDefault;
+    // CloseInstance arrived during the build: the form is no longer the singleton and must go,
+    // whether the build ended, was cancelled or failed.
+    if FormInstance <> Self then
+      Release;
   end;
 end;
 
@@ -362,6 +409,8 @@ begin
 
   FCurrentFileName  := SourceEditor.FileName;
 
+  { Held for the whole analysis: the plug-in may unload through the message pump ( CloseInstance ). }
+  var oDB           := UsesClauseManagerPlugin.ExportsDB;
   Screen.Cursor     := crHourGlass;
   btnAnalyze.Enabled := False;
   FBusy             := True;
@@ -373,7 +422,7 @@ begin
 
     Source          := GetEditorSource( SourceEditor );
 
-    Refactorer      := TUsesClauseRefactorer.Create( UsesClauseManagerPlugin.ExportsDB );
+    Refactorer      := TUsesClauseRefactorer.Create( oDB );
     try
       // The previous result's string lists are freed, not leaked, when a unit is analysed again.
       ClearPlacements;
@@ -391,6 +440,9 @@ begin
     FBusy           := False;
     btnAnalyze.Enabled := True;
     Screen.Cursor   := crDefault;
+    // CloseInstance arrived through the message pump above: the form is no longer the singleton.
+    if FormInstance <> Self then
+      Release;
   end;
 end;
 
@@ -680,7 +732,7 @@ begin
         Exit;
       end;
 
-      if not ASelectedOnly and ( MessageDlg( Format( 'This will move %d unit(s) between uses clauses:'#13#10#13#10 +
+      if ( MessageDlg( Format( 'This will move %d unit(s) between uses clauses:'#13#10#13#10 +
             '%s'#13#10#13#10 + 'Do you want to continue?', [ MoveCount, MovedNames ] ),
           mtConfirmation, [ mbYes, mbNo ], 0 ) <> mrYes ) then
         Exit;
@@ -773,6 +825,14 @@ begin
   end;
 end;
 
+/// <summary>Escapes a value for an RFC 4180 quoted CSV field by doubling any embedded double-quotes.</summary>
+/// <param name="Value">The field's text.</param>
+/// <returns>The text with each double-quote doubled.</returns>
+function CsvField( const Value: string ): string;
+begin
+  Result            := System.SysUtils.StringReplace( Value, '"', '""', [ rfReplaceAll ] );
+end;
+
 procedure TFormUsesClauseManager.btnExportClick( Sender: TObject );
 var
   SL                : TStringList;
@@ -793,10 +853,10 @@ begin
       for Item in ListView.Items do
       begin
         SL.Add( Format( '"%s","%s","%s","%s"', [
-              Item.Caption,
-              SafeGetSubItem( Item, 0 ),
-              SafeGetSubItem( Item, 1 ),
-              SafeGetSubItem( Item, 2 )
+              CsvField( Item.Caption ),
+              CsvField( SafeGetSubItem( Item, 0 ) ),
+              CsvField( SafeGetSubItem( Item, 1 ) ),
+              CsvField( SafeGetSubItem( Item, 2 ) )
               ] ) );
       end;
 

@@ -118,6 +118,10 @@ type
     procedure ShowManager;
     /// <summary>Read-only access to the shared exports database.</summary>
     property ExportsDB: TUnitExportsDatabase read FExportsDB;
+    /// <summary>Hands the exports database to the caller, which then owns it; the plug-in keeps none.
+    /// Used when the plug-in unloads while a build or analysis is still running on the database.</summary>
+    /// <returns>The database; nil if it was already handed over.</returns>
+    function DetachExportsDB: TUnitExportsDatabase;
   published
     /// <summary>Whether the plugin's features are enabled.</summary>
     property Enabled: Boolean read FEnabled write FEnabled;
@@ -135,7 +139,7 @@ var
 implementation
 
 uses
-  IDEUtils, IdeUnitSource, FrmUsesClauseManager, FrmeOptionPageUsesClause;
+  Vcl.Dialogs, IDEUtils, IdeUnitSource, FrmUsesClauseManager, FrmeOptionPageUsesClause;
 
 { TUnitExportsDatabaseIDEHelper }
 
@@ -204,6 +208,12 @@ begin
   end;
 end;
 
+function TUsesClauseManagerPlugin.DetachExportsDB: TUnitExportsDatabase;
+begin
+  Result            := FExportsDB;
+  FExportsDB        := nil;
+end;
+
 destructor TUsesClauseManagerPlugin.Destroy;
 begin
   FreeAndNil( FMenuItem );
@@ -223,6 +233,11 @@ end;
 
 procedure TUsesClauseManagerPlugin.MenuItemClick( Sender: TObject );
 begin
+  if not FEnabled then
+  begin
+    ShowMessage( 'The Uses Clause Manager is disabled. Enable it in the DDevExtensions options.' );
+    Exit;
+  end;
   ShowManager;
 end;
 
@@ -238,7 +253,8 @@ begin
   else
   begin
     // The form is owned by Application, which outlives this DLL: free it now, before the plug-in
-    // it reads, so no form whose code lives in the unloaded expert is left for Application to free.
+    // it reads.  When a build or analysis is still on the stack, the form takes the exports database
+    // and releases itself as the work unwinds ( CloseInstance ).
     TFormUsesClauseManager.CloseInstance;
     UsesClauseManagerPlugin.Free;
     UsesClauseManagerPlugin := nil;

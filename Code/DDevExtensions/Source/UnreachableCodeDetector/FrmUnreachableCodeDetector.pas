@@ -359,6 +359,14 @@ begin
   OpenFileAtLine( Item.FileName, Item.Line, 1 );
 end;
 
+/// <summary>Escapes a value for an RFC 4180 quoted CSV field by doubling any embedded double-quotes.</summary>
+/// <param name="Value">The field's text.</param>
+/// <returns>The text with each double-quote doubled.</returns>
+function CsvField( const Value: string ): string;
+begin
+  Result            := System.SysUtils.StringReplace( Value, '"', '""', [ rfReplaceAll ] );
+end;
+
 procedure TFormUnreachableCodeDetector.btnExportClick( Sender: TObject );
 var
   SL                : TStringList;
@@ -367,7 +375,7 @@ var
   SaveDlg           : TSaveDialog;
 begin
 
-  if Length( FItems ) = 0 then
+  if ListView.Items.Count = 0 then
   begin
     ShowMessage( 'No items to export.' );
     Exit;
@@ -387,18 +395,18 @@ begin
       try
         SL.Add( 'Unit,Line,Reason,Code Preview,File Path' );
 
-        for I := 0 to High( FItems ) do
+        { The rows shown, in the order shown: the active filter and sort apply to the export too. }
+        for I := 0 to ListView.Items.Count - 1 do
         begin
-          Item      := FItems[ I ];
+          Item      := FItems[ NativeInt( ListView.Items[ I ].Data ) ];
           SL.Add( Format( '"%s",%d,"%s","%s","%s"',
-              [ Item.UnitName, Item.Line, Item.ReasonText,
-                StringReplace( Item.CodePreview, '"', '""', [ rfReplaceAll ] ),
-                Item.FileName ] ) );
+              [ CsvField( Item.UnitName ), Item.Line, CsvField( Item.ReasonText ), CsvField( Item.CodePreview ),
+                CsvField( Item.FileName ) ] ) );
         end;
 
         try
           SL.SaveToFile( SaveDlg.FileName );
-          ShowMessage( Format( 'Exported %d items to %s', [ Length( FItems ), SaveDlg.FileName ] ) );
+          ShowMessage( Format( 'Exported %d items to %s', [ ListView.Items.Count, SaveDlg.FileName ] ) );
         except
           on E: Exception do
             ShowMessage( 'Could not write file: ' + E.Message );

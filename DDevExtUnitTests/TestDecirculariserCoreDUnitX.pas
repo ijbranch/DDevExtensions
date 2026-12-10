@@ -206,6 +206,11 @@ type
     /// <summary>A comment that would be swallowed is refused rather than lost.</summary>
     [ Test ]
     procedure TestCommentInsideTheDeletionIsRefused;
+    /// <summary>A comment closing the entry's line describes the entry; left behind it would describe the
+    /// next one, so the removal is refused - for a middle entry, for the last one, and behind another
+    /// comment.</summary>
+    [ Test ]
+    procedure TestTrailingLineCommentIsRefused;
   end;
 
   /// <summary>Units a name search cannot judge, which must never be offered for automatic
@@ -1033,6 +1038,19 @@ procedure TTestRemoveUsesEntry.TestCommentInsideTheDeletionIsRefused;
 begin
   CheckRefused( [ 'unit U;', 'interface', 'implementation', 'uses A, { about B } B;', 'end.' ],
     'B', usImplementation );
+end;
+
+procedure TTestRemoveUsesEntry.TestTrailingLineCommentIsRefused;
+begin
+  CheckRefused( [ 'unit U;', 'interface', 'implementation', 'uses', '  A, // about A', '  B;', 'end.' ],
+    'A', usImplementation );
+  CheckRefused( [ 'unit U;', 'interface', 'implementation', 'uses', '  A,', '  B; { about B }', 'end.' ],
+    'B', usImplementation );
+  CheckRefused( [ 'unit U;', 'interface', 'implementation', 'uses', '  A, { x } // about A', '  B;', 'end.' ],
+    'A', usImplementation );
+  CheckRemoved( [ 'unit U;', 'interface', 'implementation', 'uses', '  A, // about A', '  B,', '  C;', 'end.' ],
+    'B', usImplementation,
+    [ 'unit U;', 'interface', 'implementation', 'uses', '  A, // about A', '  C;', 'end.' ] );
 end;
 
 { TTestDecirculariserMustKeep }

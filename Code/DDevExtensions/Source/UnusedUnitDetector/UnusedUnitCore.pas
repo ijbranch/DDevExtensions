@@ -178,6 +178,36 @@ begin
       tkI_at, tkI_on, tkI_out, tkI_helper, tkI_strict, tkI_final, tkI_sealed, tkI_static ] ) );
 end;
 
+/// <summary>True for a token that can name something where a directive word cannot be meant: an
+/// enumeration value, or a word in code.  Adds the directive words <c>IsNameToken</c> leaves out
+/// ( <c>ReadOnly</c>, <c>Stored</c>, <c>Virtual</c>... ), so a unit used only for an enumeration value
+/// spelled like one is not reported as unused.  An extra word only ever makes a unit look used.</summary>
+/// <param name="Token">The token.</param>
+/// <returns>True when the token can be a name here.</returns>
+function IsNameOrDirectiveToken( Token: TToken ): Boolean;
+begin
+  Result            := IsNameToken( Token ) or ( ( Token <> nil ) and
+    ( Token.Kind in [ tkI_absolute, tkI_abstract, tkI_assembler, tkI_automated, tkI_cdecl, tkI_deprecated, tkI_dispid,
+      tkI_dynamic, tkI_experimental, tkI_export, tkI_external, tkI_far, tkI_forward, tkI_implements, tkI_near,
+      tkI_nodefault, tkI_operator, tkI_overload, tkI_override, tkI_pascal, tkI_private, tkI_protected, tkI_public,
+      tkI_published, tkI_readonly, tkI_register, tkI_reintroduce, tkI_resident, tkI_safecall, tkI_stdcall,
+      tkI_stored, tkI_unsafe, tkI_varargs, tkI_virtual, tkI_writeonly ] ) );
+end;
+
+/// <summary>True for a token that can refer to something in code.  As <c>IsNameOrDirectiveToken</c> without
+/// the directive words nearly every unit writes as directives ( visibility, calling conventions,
+/// <c>virtual</c>, <c>override</c>... ): counted as references, they would make any unit declaring an
+/// enumeration value of that name look used everywhere.</summary>
+/// <param name="Token">The token.</param>
+/// <returns>True when the token is counted as a reference.</returns>
+function IsReferenceToken( Token: TToken ): Boolean;
+begin
+  Result            := IsNameOrDirectiveToken( Token ) and
+    not ( Token.Kind in [ tkI_private, tkI_protected, tkI_public, tkI_published, tkI_automated, tkI_cdecl, tkI_pascal,
+      tkI_register, tkI_safecall, tkI_stdcall, tkI_virtual, tkI_dynamic, tkI_abstract, tkI_override, tkI_overload,
+      tkI_reintroduce ] );
+end;
+
 /// <summary>The upper-case directive name of a directive token ("IFDEF" for "{$IFDEF X}").</summary>
 /// <param name="Token">A tkDirective token.</param>
 /// <returns>The directive name.</returns>
@@ -534,7 +564,7 @@ begin
             // enumeration: every value is a name (an explicit ordinal's identifiers are kept too -
             // an extra name only ever makes the unit look used)
             while NextCode( oLexer, Token, bSawInclude ) and ( Token.Kind <> tkRParan ) do
-              if IsNameToken( Token ) then
+              if IsNameOrDirectiveToken( Token ) then
                 AddName( Token.Value );
             SkipToSemicolon( );
           end
@@ -787,7 +817,7 @@ begin
             sUnitName := '';
           end;
       else
-        if IsNameToken( Token ) then
+        if IsReferenceToken( Token ) then
           oReferences.Add( BareName( Token.Value ) );
       end;
     end;

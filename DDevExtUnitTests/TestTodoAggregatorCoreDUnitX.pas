@@ -55,6 +55,14 @@ type
     /// prose before the tag still makes it prose.</summary>
     [ Test ]
     procedure TestLeadInBeforeLowerCaseTag;
+    /// <summary>Proves a tag on a later line of a block comment is reported on its own line and column,
+    /// so navigation lands on it rather than on the comment's first line.</summary>
+    [ Test ]
+    procedure TestTagInsideBlockCommentReportsItsLine;
+    /// <summary>Proves the configured patterns are listed in their configured case and order, which the
+    /// category filter is filled from: a custom tag must be selectable.</summary>
+    [ Test ]
+    procedure TestPatternNamesFollowTheConfiguration;
   end;
 
 implementation
@@ -152,6 +160,24 @@ begin
   Assert.AreEqual( 'TODO', sCategory );
   Assert.IsFalse( FScanner.ParseTodoComment( ' - a bug in the parser', sCategory, sPriority, sText ),
     'prose after decoration is still prose' );
+end;
+
+procedure TTestTodoAggregatorCore.TestTagInsideBlockCommentReportsItsLine;
+begin
+  var Items         := FScanner.ScanSource( UTF8String( 'unit U;'#13#10'{ Header'#13#10'  more'#13#10'    TODO: deep }'#13#10 +
+    '(* x'#10'  FIXME: lf only *)'#13#10'end.' ), 'C:\x\U.pas' );
+  Assert.AreEqual( 2, Length( Items ) );
+  Assert.AreEqual( 4, Items[ 0 ].Line, 'third line of a { } comment' );
+  Assert.AreEqual( 5, Items[ 0 ].Column );
+  Assert.AreEqual( 'deep', Items[ 0 ].Text, 'text' );
+  Assert.AreEqual( 6, Items[ 1 ].Line, 'second line of a (* *) comment with a bare LF' );
+  Assert.AreEqual( 3, Items[ 1 ].Column );
+end;
+
+procedure TTestTodoAggregatorCore.TestPatternNamesFollowTheConfiguration;
+begin
+  FScanner.SetPatterns( 'Todo, REVIEW,Perf' );
+  Assert.AreEqual( 'Todo|REVIEW|Perf', string.Join( '|', FScanner.PatternNames ) );
 end;
 
 initialization

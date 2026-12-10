@@ -70,7 +70,19 @@ type
     /// <param name="Priority">Receives the parsed priority (High, Normal or Low).</param>
     /// <param name="Text">Receives the trimmed remainder of the comment.</param>
     /// <returns>True if a pattern was recognised; False otherwise.</returns>
-    function ParseTodoComment( const CommentText: string; out Category, Priority, Text: string ): Boolean;
+    function ParseTodoComment( const CommentText: string; out Category, Priority, Text: string ): Boolean; overload;
+    /// <summary>As <see cref="ParseTodoComment"/>, also giving where the tag starts.</summary>
+    /// <param name="CommentText">Text of the comment without delimiters.</param>
+    /// <param name="Category">Receives the matched keyword in its configured case.</param>
+    /// <param name="Priority">Receives the parsed priority (High, Normal or Low).</param>
+    /// <param name="Text">Receives the trimmed remainder of the comment.</param>
+    /// <param name="TagPos">Receives the 1-based position of the tag in CommentText; 0 when none.</param>
+    /// <returns>True if a pattern was recognised; False otherwise.</returns>
+    function ParseTodoComment( const CommentText: string; out Category, Priority, Text: string;
+      out TagPos: Integer ): Boolean; overload;
+    /// <summary>The configured patterns, in their configured case and order.</summary>
+    /// <returns>One entry per pattern.</returns>
+    function PatternNames: TArray<string>;
     /// <summary>Collects the tagged comments of one unit's source.</summary>
     /// <param name="Content">The unit's text as UTF-8 without a BOM.</param>
     /// <param name="FileName">The unit's file, recorded in each item.</param>
@@ -137,8 +149,20 @@ begin
 
 end;
 
+function TTodoScanner.PatternNames: TArray<string>;
+begin
+  Result            := FPatterns.ToStringArray;
+end;
+
+function TTodoScanner.ParseTodoComment( const CommentText: string; out Category, Priority, Text: string ): Boolean;
+var
+  iTagPos           : Integer;
+begin
+  Result            := ParseTodoComment( CommentText, Category, Priority, Text, iTagPos );
+end;
+
 function TTodoScanner.ParseTodoComment( const CommentText: string;
-  out Category, Priority, Text: string ): Boolean;
+  out Category, Priority, Text: string; out TagPos: Integer ): Boolean;
 
   function IsWordChar( AChar: Char ): Boolean;
   begin
@@ -186,6 +210,7 @@ var
   sPriorityText     : string;
 begin
   Result            := False;
+  TagPos            := 0;
   Category          := '';
   Priority          := 'Normal';
   Text              := '';
@@ -216,6 +241,7 @@ begin
     Exit;
 
   Category          := FPatterns[ iBestIndex ]; // Use original case from patterns
+  TagPos            := iBestPos;
 
   // Check for priority in parentheses: TODO(high): or FIXME(low):
   J                 := iBestPos + Length( Category );
@@ -258,6 +284,8 @@ var
   TodoList          : TList<TTodoItem>;
   TodoItem          : TTodoItem;
   Category, Priority, Text: string;
+  iTagPos, iLines, iLineStart: Integer;
+  sBody             : string;
 begin
   var sUnitName     := ChangeFileExt( ExtractFileName( FileName ), '' );
   TodoList          := TList<TTodoItem>.Create;
@@ -265,17 +293,35 @@ begin
     Lexer           := TDelphiLexer.Create( FileName, Content );
     try
       while Lexer.NextToken( Token ) do
-        if ( Token.Kind = tkComment ) and ParseTodoComment( Token.GetCommentBody, Category, Priority, Text ) then
+      begin
+        if Token.Kind <> tkComment then
+          Continue;
+        sBody       := Token.GetCommentBody;
+        if ParseTodoComment( sBody, Category, Priority, Text, iTagPos ) then
         begin
+          { A tag on a later line of a block comment is reported on its own line, so navigation lands on
+            it; the body starts on the comment's first line. }
+          iLines    := 0;
+          iLineStart := 0;
+          for var K := 1 to iTagPos - 1 do
+            if ( sBody[ K ] = #10 ) or ( ( sBody[ K ] = #13 ) and ( ( K = Length( sBody ) ) or ( sBody[ K + 1 ] <> #10 ) ) ) then
+            begin
+              Inc( iLines );
+              iLineStart := K;
+            end;
           TodoItem.FileName := FileName;
           TodoItem.UnitName := sUnitName;
-          TodoItem.Line := Token.Line + 1; // Token.Line is 0-based
-          TodoItem.Column := Token.Column;
+          TodoItem.Line := Token.Line + 1 + iLines; // Token.Line is 0-based
+          if iLines = 0 then
+            TodoItem.Column := Token.Column
+          else
+            TodoItem.Column := iTagPos - iLineStart;
           TodoItem.Category := Category;
           TodoItem.Priority := Priority;
           TodoItem.Text := Text;
           TodoList.Add( TodoItem );
         end;
+      end;
     finally
       Lexer.Free;
     end;

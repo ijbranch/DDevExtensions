@@ -80,6 +80,13 @@ type
     /// </summary>
     [ Test ]
     procedure TestFormWordsKeepNonAsciiLetters;
+    /// <summary>
+    /// Proves an enumeration value spelled like a directive word ( ReadOnly, Stored ) still counts: the
+    /// lexer makes them directive tokens, and the unit declaring them was reported unused.  And proves a
+    /// directive word every unit writes ( public, stdcall ) is not counted as a use.
+    /// </summary>
+    [ Test ]
+    procedure TestEnumValueSpelledLikeADirectiveKeepsItsUnit;
   end;
 
 implementation
@@ -434,6 +441,60 @@ begin
   finally
     oWords.Free;
   end;
+end;
+
+procedure TTestUnusedUnitCore.TestEnumValueSpelledLikeADirectiveKeepsItsUnit;
+begin
+  var sUnitB        :=
+    'unit UnitB;' + CRLF +
+    'interface' + CRLF +
+    'type' + CRLF +
+    '  TAccess = ( ReadOnly, Stored );' + CRLF +
+    'implementation' + CRLF +
+    'end.';
+  var sUnitA        :=
+    'unit UnitA;' + CRLF +
+    'interface' + CRLF +
+    'uses' + CRLF +
+    '  UnitB;' + CRLF +
+    'implementation' + CRLF +
+    'procedure Local;' + CRLF +
+    'begin' + CRLF +
+    '  X := %s;' + CRLF +
+    'end;' + CRLF +
+    'end.';
+
+  var aItems: TArray<TUnusedUnitInfo>;
+  Assert.AreEqual( '', Analyse( Format( sUnitA, [ 'ReadOnly' ] ), [ 'UnitB', sUnitB ], '', aItems ), 'ReadOnly' );
+  Assert.AreEqual( '', Analyse( Format( sUnitA, [ 'Stored' ] ), [ 'UnitB', sUnitB ], '', aItems ), 'Stored' );
+  Assert.AreEqual( 'UnitB', Analyse( Format( sUnitA, [ 'Other' ] ), [ 'UnitB', sUnitB ], '', aItems ),
+    'control: naming nothing of UnitB still reports it' );
+
+  { A directive word every unit writes is no reference: a class's "public" section and a "stdcall"
+    routine do not make a unit declaring enumeration values of those names look used. }
+  var sUnitC        :=
+    'unit UnitB;' + CRLF +
+    'interface' + CRLF +
+    'type' + CRLF +
+    '  TScope = ( Public, StdCall );' + CRLF +
+    'implementation' + CRLF +
+    'end.';
+  var sUnitD        :=
+    'unit UnitA;' + CRLF +
+    'interface' + CRLF +
+    'uses' + CRLF +
+    '  UnitB;' + CRLF +
+    'type' + CRLF +
+    '  TFoo = class' + CRLF +
+    '  public' + CRLF +
+    '    procedure Run; stdcall;' + CRLF +
+    '  end;' + CRLF +
+    'implementation' + CRLF +
+    'procedure TFoo.Run;' + CRLF +
+    'begin' + CRLF +
+    'end;' + CRLF +
+    'end.';
+  Assert.AreEqual( 'UnitB', Analyse( sUnitD, [ 'UnitB', sUnitC ], '', aItems ), 'public and stdcall name nothing' );
 end;
 
 initialization

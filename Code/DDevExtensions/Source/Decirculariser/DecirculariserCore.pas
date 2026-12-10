@@ -104,9 +104,8 @@ type
     /// <summary>Identifiers exported by <c>Edge.ToUnit</c> that <c>Edge.FromUnit</c> references.</summary>
     CrossingSymbols: TArray<string>;
     /// <summary>Identifiers excluded because more than one unit in the analysed set
-    /// exports them, so they are no evidence for THIS edge. A form's FormCreate is the
-    /// usual case - the exports scanner records class member names as unit exports, and
-    /// forty forms all declare one.</summary>
+    /// exports them, so they are no evidence for THIS edge: two units that each declare a
+    /// routine, type or constant of the same name.</summary>
     AmbiguousSymbolCount: Integer;
     /// <summary>How big the job is.</summary>
     Verdict: TDcVerdict;
@@ -396,6 +395,7 @@ var
   Token             : TToken;
   Entries           : TList<TUsesEntrySpan>;
   Comments          : TList<Integer>;
+  CommentEnds       : TList<Integer>;
   Entry             : TUsesEntrySpan;
   iUsesIdx, iMatch, iDelFrom, iDelTo, I: Integer;
   SectionKind       : TTokenKind;
@@ -409,6 +409,7 @@ var
       if Result.Kind <> tkComment then
         Exit;
       Comments.Add( Result.Index );
+      CommentEnds.Add( Result.Index + Result.TokenLength );
     end;
     Result          := nil;
   end;
@@ -438,6 +439,35 @@ var
       if ( iIdx >= AFrom ) and ( iIdx < ATo ) then
         Exit( True );
     Result          := False;
+  end;
+
+  { True when a comment closes the line straight after the deleted text ( a ";" between them
+    allowed ): "A, // about A" or "B; (* about B *)".  It describes the entry, and left behind it would
+    describe the next one. }
+  function TrailingCommentAfter( AFrom: Integer ): Boolean;
+  var
+    J, iIdx         : Integer;
+  begin
+    J               := AFrom;
+    while ( J <= Length( ASource ) ) and ( ASource[ J ] in [ ' ', #9 ] ) do
+      Inc( J );
+    if ( J <= Length( ASource ) ) and ( ASource[ J ] = ';' ) then
+    begin
+      Inc( J );
+      while ( J <= Length( ASource ) ) and ( ASource[ J ] in [ ' ', #9 ] ) do
+        Inc( J );
+    end;
+    { Comments in a row ( "A, (* x *) // about A" ): the line must end after the last of them. }
+    iIdx            := Comments.IndexOf( J );
+    if iIdx < 0 then
+      Exit( False );
+    repeat
+      J             := CommentEnds[ iIdx ];
+      while ( J <= Length( ASource ) ) and ( ASource[ J ] in [ ' ', #9 ] ) do
+        Inc( J );
+      iIdx          := Comments.IndexOf( J );
+    until iIdx < 0;
+    Result          := ( J > Length( ASource ) ) or ( ASource[ J ] in [ #10, #13 ] );
   end;
 
   { When the deletion leaves its line holding nothing but spaces, the whole line goes, break included. }
@@ -473,6 +503,7 @@ begin
   Lexer             := TDelphiLexer.Create( '', ASource );
   Entries           := TList<TUsesEntrySpan>.Create;
   Comments          := TList<Integer>.Create;
+  CommentEnds       := TList<Integer>.Create;
   try
     { The section keyword: the first "interface" is the section, any later one a type. }
     repeat
@@ -529,6 +560,7 @@ begin
       Entry.SepEndIdx := Token.Index + Token.TokenLength;
       Entries.Add( Entry );
     until Token.Kind = tkSemicolon;
+    NextCode; { records a comment after the semicolon, for TrailingCommentAfter }
 
     iMatch          := -1;
     for I := 0 to Entries.Count - 1 do
@@ -565,11 +597,15 @@ begin
 
     if CommentIn( iDelFrom, iDelTo ) then
       Exit( Refuse( 'a comment lies inside the text that would be deleted - remove the entry by hand' ) );
+    if TrailingCommentAfter( iDelTo ) then
+      Exit( Refuse( 'a comment follows the entry on its line, and would be left describing the next one ' +
+          '- remove the entry by hand' ) );
 
     TakeWholeLine;
     ANewSource      := Copy( ASource, 1, iDelFrom - 1 ) + Copy( ASource, iDelTo, MaxInt );
     Result          := True;
   finally
+    CommentEnds.Free;
     Comments.Free;
     Entries.Free;
     Lexer.Free;

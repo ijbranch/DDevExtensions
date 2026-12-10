@@ -18,6 +18,8 @@ This version has been extensively re-worked for Delphi 10.2 and up.  Any identif
 
 **Version history, newest first.** The authoritative per-release detail is in `CHANGELOG.md`; this is the narrative summary.
 
+Version 3.26.34 makes the Uses Clause Manager, Decirculariser and TODO Aggregator honour their Enabled option and close safely mid-scan, lets the exports-database build be cancelled, lists custom TODO tags in the category filter and opens a tag at its own line, and fixes CSV escaping in two exports.
+
 Version 3.26.33 makes Unused Unit read an open form from its designer, so a component added but not yet saved counts, and stops a busy clipboard raising an error into the IDE.
 
 Version 3.26.32 stops the Uses Clause Manager moving units where the build breaks or the program quietly changes: a unit used only for an attribute (`[TestFixture]`) stays in the interface, a unit is moved up only when the interface really refers to it, and the exports database must belong to the active project.

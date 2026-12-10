@@ -84,7 +84,7 @@ var
 implementation
 
 uses
-  Vcl.Forms, Vcl.Controls, ToolsAPIHelpers, AppConsts, IdeUnitSource,
+  Vcl.Forms, Vcl.Controls, Vcl.Dialogs, ToolsAPIHelpers, AppConsts, IdeUnitSource,
   FrmTodoAggregator, FrmeOptionPageTodoAggregator;
 
 function ScanProjectTodos( AScanner: TTodoScanner; const AProject: IOTAProject;
@@ -176,6 +176,11 @@ end;
 procedure TTodoAggregatorPlugin.MenuItemClick( Sender: TObject );
 begin
 
+  if not FEnabled then
+  begin
+    ShowMessage( 'The TODO/FIXME Aggregator is disabled. Enable it in the DDevExtensions options.' );
+    Exit;
+  end;
   ShowAggregator;
 
 end;
