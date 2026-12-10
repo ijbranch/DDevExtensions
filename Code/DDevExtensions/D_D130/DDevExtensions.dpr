@@ -144,6 +144,7 @@ uses
   UsesClauseManager in '..\Source\UsesClauseManager\UsesClauseManager.pas',
   FrmUsesClauseManager in '..\Source\UsesClauseManager\FrmUsesClauseManager.pas' {FormUsesClauseManager},
   FrmeOptionPageUsesClause in '..\Source\UsesClauseManager\FrmeOptionPageUsesClause.pas' {FrameOptionPageUsesClause: TFrame},
+  EmptyEventHandlerCore in '..\Source\EmptyEventHandlerDetector\EmptyEventHandlerCore.pas',
   EmptyEventHandlerDetector in '..\Source\EmptyEventHandlerDetector\EmptyEventHandlerDetector.pas',
   FrmEmptyEventHandlerDetector in '..\Source\EmptyEventHandlerDetector\FrmEmptyEventHandlerDetector.pas' {FormEmptyEventHandlerDetector},
   FrmeOptionPageEmptyHandler in '..\Source\EmptyEventHandlerDetector\FrmeOptionPageEmptyHandler.pas' {FrameOptionPageEmptyHandler: TFrame},

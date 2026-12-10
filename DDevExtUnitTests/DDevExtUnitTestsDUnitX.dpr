@@ -101,6 +101,8 @@ uses
   TestUnreachableCodeCoreDUnitX in 'TestUnreachableCodeCoreDUnitX.pas',
   UnusedUnitCore in '..\Code\DDevExtensions\Source\UnusedUnitDetector\UnusedUnitCore.pas',
   TestUnusedUnitCoreDUnitX in 'TestUnusedUnitCoreDUnitX.pas',
+  EmptyEventHandlerCore in '..\Code\DDevExtensions\Source\EmptyEventHandlerDetector\EmptyEventHandlerCore.pas',
+  TestEmptyEventHandlerCoreDUnitX in 'TestEmptyEventHandlerCoreDUnitX.pas',
   UnitMetrics in '..\Code\DDevExtensions\Source\CompileProgress\UnitMetrics.pas',
   TestUnitMetricsDUnitX in 'TestUnitMetricsDUnitX.pas',
   FrmExcelExport in '..\Code\DDevExtensions\Source\ExcelExport\FrmExcelExport.pas' {FormExcelExport},

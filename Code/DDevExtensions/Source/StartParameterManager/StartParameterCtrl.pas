@@ -91,6 +91,8 @@ type
     FProjectParams: TObjectList;
     /// <summary>The TProjectParameters whose parameters are currently displayed.</summary>
     FActiveParams: TProjectParameters;
+    /// <summary>Text added to the tooltip when this IDE cannot apply the selection to Run; empty otherwise.</summary>
+    FUnavailableNote: string;
     /// <summary>Returns the TProjectParameters tracking the supplied project, or nil.</summary>
     /// <param name="AProject">The project to look up.</param>
     /// <returns>The tracker for AProject, or nil when it is not tracked.</returns>
@@ -172,6 +174,11 @@ type
     /// <summary>Returns True when no specific start parameter is selected.</summary>
     /// <returns>True when the default (project) parameters are in use.</returns>
     class function IsDefaultParams: Boolean; static;
+    /// <summary>
+    /// Text shown in the tooltip when this IDE cannot apply the selection to Run ( the 64-bit IDE,
+    /// where the run hook cannot be installed ); empty when it can.
+    /// </summary>
+    property UnavailableNote: string read FUnavailableNote write FUnavailableNote;
   published
     /// <summary>Inherited Enabled, republished for IDE persistence.</summary>
     property Enabled;
@@ -802,7 +809,16 @@ procedure TStartParameterControl.CMHintShow( var Msg: TCMHintShow );
 var
   S                 : string;
 begin
-  if TStartParameterControl.GetActiveParams( S, False ) then
+  if FUnavailableNote <> '' then
+  begin
+    // Shown whether or not a parameter is selected: the choice is not applied here either way.
+    if TStartParameterControl.GetActiveParams( S, False ) then
+      Msg.HintInfo.HintStr := S + sLineBreak + sLineBreak + FUnavailableNote
+    else
+      Msg.HintInfo.HintStr := FUnavailableNote;
+    Msg.Result      := 0;
+  end
+  else if TStartParameterControl.GetActiveParams( S, False ) then
   begin
     Msg.HintInfo.HintStr := S;
     Msg.Result      := 0

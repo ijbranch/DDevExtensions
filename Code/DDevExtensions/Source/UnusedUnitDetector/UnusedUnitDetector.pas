@@ -26,7 +26,7 @@ interface
 
 uses
   Winapi.Windows, System.SysUtils, System.Classes, System.Generics.Collections, Vcl.Menus, System.Variants,
-  ToolsAPI, FrmTreePages, PluginConfig, Main, UnusedUnitCore, ProjectSources;
+  ToolsAPI, FrmTreePages, PluginConfig, Main, UnusedUnitCore, ProjectSources, IDEUtils, UsesClauseManagerCore;
 
 type
   /// <summary>
@@ -165,12 +165,31 @@ begin
     for var sFileName in aFiles do
       oUnitFiles.AddOrSetValue( UpperCase( ChangeFileExt( ExtractFileName( sFileName ), '' ) ), sFileName );
 
-    oSearchDirs.Add( ExtractFileDir( Project.FileName ) );
+    var sProjectDir := ExtractFileDir( Project.FileName );
+    oSearchDirs.Add( sProjectDir );
+    // Entries split and unquoted ( SplitPaths ), macros expanded, and relative entries resolved
+    // against the project folder, as the compiler does: ExpandFileName alone resolved them against
+    // the IDE's current directory, and entries with a macro were dropped ( review 2026-12-10, uses M7 ).
     var oOptions    := Project.ProjectOptions;
     if oOptions <> nil then
-      for var sDir in VarToStr( oOptions.Values[ 'UnitDir' ] ).Split( [ ';' ] ) do
-        if ( Trim( sDir ) <> '' ) and ( Pos( '$(', sDir ) = 0 ) then
-          oSearchDirs.Add( ExpandFileName( Trim( sDir ) ) );
+    begin
+      var oRawDirs  := TStringList.Create;
+      try
+        SplitPaths( oRawDirs, VarToStr( oOptions.Values[ 'UnitDir' ] ), True );
+        for var sRaw in oRawDirs do
+        begin
+          // ExpandDirMacros deletes a macro it cannot resolve, which turns $(UNSET)\Src into the
+          // drive-rooted \Src: skip such an entry rather than search a folder the project never named.
+          var sDir  := Trim( ExpandDirMacros( sRaw, Project ) );
+          if ( sDir = '' ) or ( ( Pos( '$(', sRaw ) > 0 ) and sDir.StartsWith( PathDelim ) and
+            not sDir.StartsWith( PathDelim + PathDelim ) ) then
+            Continue;
+          oSearchDirs.Add( TUnitExportsDatabase.ResolveDirectory( sDir, sProjectDir ) );
+        end;
+      finally
+        oRawDirs.Free;
+      end;
+    end;
 
     Analyzer.OnResolveUnit :=
       function( const UnitName: string; out Source: string ): Boolean

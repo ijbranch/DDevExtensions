@@ -210,12 +210,23 @@ begin
     on E: Exception do
       OutputDebugString( PChar( 'DDevExtensions StartParameterManager: run-param hook install failed - ' + E.Message ) );
   end;
+
+  // Without the run hook ( always so on the 64-bit IDE, where RedirectOrgCall installs nothing )
+  // the list still works and saves the choice, but Run ignores it: say so in the control's
+  // tooltip instead of failing in silence ( review 2026-12-10, High #12 ).
+  if not Assigned( OrgTDebugProjectOption_GetRunParams ) then
+    Control.UnavailableNote := 'This IDE could not hook Run, so it does not apply the chosen start ' +
+      'parameters when it runs a project ( the 64-bit IDE never can ).  The choice is still saved.';
 end;
 
 destructor TStartParameterManager.Destroy;
 begin
   RestoreOrgCall( @TDebugger_Run, @OrgTDebugger_Run );
   RestoreOrgCall( @TDebugProjectOption_GetRunParams, @OrgTDebugProjectOption_GetRunParams );
+  // Cleared, so a manager created again ( plug-in switched off and on ) whose hook install fails
+  // does not read the old pointer as an installed hook and hide the "not applied" note.
+  @OrgTDebugger_Run := nil;
+  @OrgTDebugProjectOption_GetRunParams := nil;
 {$IF CompilerVersion <= 21.0} // Delphi 2009/2010
   if Assigned( CppTProjectOptions_GetRunParams ) then
     RedirectOrgCall( @CppTProjectOptions_GetRunParams, @OrgCppTProjectOptions_GetRunParams );

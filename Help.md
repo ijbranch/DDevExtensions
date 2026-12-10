@@ -84,7 +84,7 @@ The 32-bit IDE host (`bin\bds.exe`) is unchanged and remains the primary target 
 - All compile / file-notification subscribers (the IDE notifier is intentionally not registered on Win64 — a multi-interface dispatch ABI issue causes a deterministic AV in `rtl370.bpl` during "Checking project dependencies..." otherwise): Compile Progress, Compile Backup, Local Start Parameters, and External Mod Monitor's compile tracking
 - Compile Interceptor: `CompileInterceptorWx64.dll` is built but never loaded (Compile Progress registers no interceptor on Win64), and its `InitCompileInterceptor` exits before patching the compiler's callback table
 - Compile Backup: no backup is written
-- Start Parameter Manager: the parameter list is shown on the toolbar, but the selected parameters are not passed to the program being run (they are applied through `TDebugger.Run` / `GetRunParams` redirects, which `RedirectOrgCall` leaves uninstalled on Win64)
+- Start Parameter Manager: the parameter list is shown on the toolbar, but the selected parameters are not passed to the program being run (they are applied through `TDebugger.Run` / `GetRunParams` redirects, which `RedirectOrgCall` leaves uninstalled on Win64).  Since 3.26.28 the list's tooltip says so; before, nothing told you the choice was ignored
 - Find Unit / Use Unit Replacement Dialog: the IDE's own dialogs stay in use (the `TViewDialog` and Use Unit command redirects are not installed); since 3.26.23 its option is shown disabled there and labelled "( 32-bit IDE only )"
 - Tab closing the Code Insight list (`CodeInsightHandling`)
 - Save tracking of modules opened after start-up: without the IDE notifier, the shared module list ( `ModuleData` ) learns of a module only when something looks it up, so File Cleaner does not clean after saving a module opened later.  DFM Link Guard and External Mod Monitor each look up every open module every few seconds, so with either of them on ( both are on by default ) a module is tracked within a few seconds of opening; with both off, only the modules open when DDevExtensions started are tracked
@@ -1128,6 +1128,11 @@ The detector recognizes common event handler naming patterns:
 - `*KeyDown`, `*KeyUp`, `*KeyPress` - Keyboard events
 - `*MouseDown`, `*MouseUp`, `*MouseMove` - Mouse events
 - And many more...
+
+Since 3.26.28 two kinds of handler are never reported, because deleting them changes the program:
+
+- **`*Execute` handlers** (an action's `OnExecute`).  An action with no `OnExecute` is disabled (`DisableIfNoHandler` is on by default), and with it every menu item and button that uses it, so an empty one is often kept on purpose.
+- **Handlers whose body holds a comment or a compiler directive** (`// nothing to do`, `{$I ...}`): the comment says the handler is meant to be there, and an include holds its code.
 
 #### How to Use
 
@@ -2709,6 +2714,8 @@ Before 3.24.16 the detector never reported anything (it always found each unit's
 - it has no `initialization` / `finalization` section (or `begin..end.` block), class constructor or destructor, `Register` procedure, class or record helper, operator overload, interface-section include file or linked `{$R}` / `{$L}` file;
 - the entry is not inside a `{$IF*}` block;
 - not one name the unit's interface declares appears in the using unit's code (outside its uses clauses, comments and strings) or in its form.
+
+The used unit's source is looked for in the project's own units, its folder and its search path.  Since 3.26.28 search-path entries have their `$(...)` macros expanded and a relative entry (`..\Shared`) is taken relative to the project's folder, as the compiler does (an entry whose macro is not defined is skipped); before, macro entries were skipped and relative ones were resolved against the IDE's current folder, so a unit could be missed or, worse, a different unit of the same name read in its place.
 
 **Inline expansion limit:** a unit can be needed only so that an inline routine from another unit can expand there; nothing names it, so it cannot be detected and may be listed.  Removing it then gives hint H2443 (inline function not expanded): rebuild after removing a unit, and put it back if that hint appears.  The results and the options page show this note.
 

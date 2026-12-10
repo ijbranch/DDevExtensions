@@ -209,6 +209,8 @@
         <DCCReference Include="TestUnreachableCodeCoreDUnitX.pas"/>
         <DCCReference Include="..\Code\DDevExtensions\Source\UnusedUnitDetector\UnusedUnitCore.pas"/>
         <DCCReference Include="TestUnusedUnitCoreDUnitX.pas"/>
+        <DCCReference Include="..\Code\DDevExtensions\Source\EmptyEventHandlerDetector\EmptyEventHandlerCore.pas"/>
+        <DCCReference Include="TestEmptyEventHandlerCoreDUnitX.pas"/>
         <BuildConfiguration Include="Base">
             <Key>Base</Key>
         </BuildConfiguration>
