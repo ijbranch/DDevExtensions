@@ -18,6 +18,8 @@ This version has been extensively re-worked for Delphi 10.2 and up.  Any identif
 
 **Version history, newest first.** The authoritative per-release detail is in `CHANGELOG.md`; this is the narrative summary.
 
+Version 3.26.24 makes **Set Versioninfo** store a project icon relative to the project folder ( it used the folder above ), and makes CompileInterceptor ( 1.5.2 ) rewind a unit before its fallback read after a failed plug-in, refuse to patch a compiler table whose slots are not code, and report an unsupported IDE outside `DllMain`.
+
 Version 3.26.23 lets the 32-bit and 64-bit IDE save settings side by side without reverting each other ( each save writes only the features it changed and takes the rest from the file ), guards the Component Selector options page when the IDE has no toolbar for it, marks Replace "Use Unit..." as 32-bit IDE only, and stops the 32-bit IDE patching two RTL routines that nothing in Delphi 13 uses.  Details: `CHANGELOG.md`.
 
 Version 3.26.22 fixes three features that failed in the 64-bit IDE ( the File Selector and Use Unit, Set Versioninfo on a project with an icon, and Ctrl+Alt+PgUp ), makes **Set Versioninfo** keep each build configuration's own values ( an Apply writes only its field, Increment adds to each configuration's own numbers ), opens the **IDE Path Sorter** in the stored order, and fixes the Start Parameters file format ( a misspelt attribute ) and Save As.  `Tools/CheckIdeImports` checks, after a RAD Studio update, that both DLLs still find every IDE function they import.  Details: `CHANGELOG.md`.

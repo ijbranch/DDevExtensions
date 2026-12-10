@@ -40,6 +40,26 @@ type
     /// <summary>Proves an unchanged update round-trips the original string byte for byte.</summary>
     [ Test ]
     procedure TestRoundTripUnchanged;
+    /// <summary>
+    /// Proves an icon beside the project is stored as a bare file name.  The folder used to be passed
+    /// to <c>ExtractRelativePath</c> without a trailing delimiter, which takes the folder of its first
+    /// argument, so the path came back relative to the project folder's PARENT ( <c>proj\icon.ico</c> ),
+    /// which the IDE resolved to <c>C:\proj\proj\icon.ico</c>.
+    /// </summary>
+    [ Test ]
+    procedure TestIconBesideProjectIsBareName;
+    /// <summary>
+    /// Proves an icon in a subfolder and one in a sibling folder are stored relative to the project
+    /// folder, so resolving the stored value against that folder gives the original file back.
+    /// </summary>
+    [ Test ]
+    procedure TestIconPathResolvesBackToFile;
+    /// <summary>
+    /// An icon on another drive or UNC share has no relative path, so it is stored whole; a project path that differs
+    /// only in case from the icon's still gives the bare name ( file names compare without regard to case ).
+    /// </summary>
+    [ Test ]
+    procedure TestIconOnAnotherDriveOrCaseIsHandled;
   end;
 
 implementation
@@ -93,6 +113,28 @@ end;
 procedure TTestVersionInfoKeys.TestRoundTripUnchanged;
 begin
   Assert.AreEqual( cKeys, UpdateVersionInfoKey( cKeys, 'FileVersion', '1.2.3.4' ) );
+end;
+
+procedure TTestVersionInfoKeys.TestIconBesideProjectIsBareName;
+begin
+  Assert.AreEqual( 'icon.ico', ProjectRelativePath( 'C:\proj\a.dproj', 'C:\proj\icon.ico' ), False );
+end;
+
+procedure TTestVersionInfoKeys.TestIconPathResolvesBackToFile;
+begin
+  Assert.AreEqual( 'res\icon.ico', ProjectRelativePath( 'C:\proj\a.dproj', 'C:\proj\res\icon.ico' ), False );
+  Assert.AreEqual( '..\shared\icon.ico', ProjectRelativePath( 'C:\proj\a.dproj', 'C:\shared\icon.ico' ), False );
+  // The way LoadFromProjectResource resolves the stored value must give the original file back
+  var sStored       := ProjectRelativePath( 'C:\proj\a.dproj', 'C:\shared\icon.ico' );
+  Assert.AreEqual( 'C:\shared\icon.ico', ExpandFileName( IncludeTrailingPathDelimiter( ExtractFilePath( 'C:\proj\a.dproj' ) ) + sStored ),
+    False );
+end;
+
+procedure TTestVersionInfoKeys.TestIconOnAnotherDriveOrCaseIsHandled;
+begin
+  Assert.AreEqual( 'D:\art\icon.ico', ProjectRelativePath( 'C:\proj\a.dproj', 'D:\art\icon.ico' ), False, 'other drive' );
+  Assert.AreEqual( '\\server\share\icon.ico', ProjectRelativePath( 'C:\proj\a.dproj', '\\server\share\icon.ico' ), False, 'UNC' );
+  Assert.AreEqual( 'icon.ico', ProjectRelativePath( 'C:\PROJ\a.dproj', 'c:\proj\icon.ico' ), False, 'case' );
 end;
 
 initialization

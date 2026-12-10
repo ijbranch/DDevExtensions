@@ -42,6 +42,12 @@ var
   DelphiVersion     : string;
   /// <summary>Detected Delphi version as an integer (e.g. 37 for Delphi 13 / RAD Studio 13).</summary>
   DelphiVer         : Integer;
+  /// <summary>
+  /// Why no supported IDE was found, or empty when one was.  Set by this unit's initialization, which runs
+  /// inside DllMain under the loader lock and so must not show it; <c>InitCompileInterceptor</c> reports it
+  /// later and then leaves the compiler unpatched.
+  /// </summary>
+  IdeVersionError   : string;
 
 const
   /// <summary>Delphi 5 C++Builder IDE BPL filename.</summary>
@@ -191,7 +197,8 @@ initialization
       DelphiVer     := 5
     end
     else
-      MessageBox( 0, 'No compatible Delphi version loaded', 'CompileInterceptor', MB_OK or MB_ICONERROR );
+      // No MessageBox here: initialization runs in DllMain, under the loader lock
+      IdeVersionError := 'No compatible Delphi version loaded';
   end;
 
 finalization

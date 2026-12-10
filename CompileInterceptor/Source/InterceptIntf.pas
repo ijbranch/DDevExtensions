@@ -141,6 +141,12 @@ type
     /// Called when a file is not handled as virtual and <c>CIO_ALTERFILES</c> is set, giving the
     /// plug-in a chance to substitute the file content. <paramref name="FileDate"/> is obsolete and always 0.
     /// </summary>
+    /// <remarks>
+    /// <paramref name="Content"/> and <paramref name="Filename"/> are valid only until this call returns: the
+    /// interceptor frees the buffer as soon as the call chain ends.  A returned stream must hold its own copy of
+    /// any bytes it takes from <paramref name="Content"/>, never a pointer into it, or the compiler reads freed
+    /// memory.
+    /// </remarks>
     /// <param name="Filename">Full path of the file, as a null-terminated wide string.</param>
     /// <param name="Content">The file content as read from disk or the editor.</param>
     /// <param name="FileDate">Obsolete; always 0.</param>

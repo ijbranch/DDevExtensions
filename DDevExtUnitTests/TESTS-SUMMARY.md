@@ -16,11 +16,11 @@
   **TestUnusedUnitCoreDUnitX** - 15, **TestTodoAggregatorCoreDUnitX** - 7, **TestDfmPasConsistencyCoreDUnitX** - 9,
   **TestDependencyViewerCoreDUnitX** - 13, **TestLibraryPathBackupsDUnitX** - 6, **TestExcelExportDUnitX** - 12,
   **TestVirtTreeHandlerDUnitX** - 5 (4 on Win32), **TestInterceptDispatchDUnitX** - 14, **TestPluginConfigCoreDUnitX** - 24,
-  **TestFeatureSwitchesDUnitX** - 5, **TestIDEHashListsDUnitX** - 5, **TestVersionInfoKeysDUnitX** - 5, **TestSimpleXmlDocDUnitX** - 4,
+  **TestFeatureSwitchesDUnitX** - 5, **TestIDEHashListsDUnitX** - 5, **TestVersionInfoKeysDUnitX** - 8, **TestSimpleXmlDocDUnitX** - 4,
   **TestFileWatcherDUnitX** - 3, **TestHookingDUnitX** - 6, **TestImportHookingDUnitX** - 3
 - Added 2026-11-10: **TestParallelBuildCoreDUnitX** - 42, **TestParallelBuildRunnerDUnitX** - 29
 - Added 2026-11-28: **TestDfmCompareDUnitX** - 6, **TestDfmLinkGuardCoreDUnitX** - 11, **TestDfmLinkCheckDUnitX** - 9, and 7 more in **TestDfmParserDUnitX**
-- **519 tests in total on Win64**, all passing on 2026-12-10 (518, then 512 earlier that day, 506 before that day, 497 before that, 493 on 2026-11-28, 389 on 2026-11-09, 191 on 2026-10-21; `TestHashtableCaseSensitive` was red until the `COMPILERx_UP` defines were resolved, see `STATUS.md`)
+- **522 tests in total on Win64**, all passing on 2026-12-10 (521, then 519 before the icon path tests, 518, then 512 earlier that day, 506 before that day, 497 before that, 493 on 2026-11-28, 389 on 2026-11-09, 191 on 2026-10-21; `TestHashtableCaseSensitive` was red until the `COMPILERx_UP` defines were resolved, see `STATUS.md`)
 
 ### New Test Data Files
 - **Binary.dfm** - TImage with PNG binary data (hex bytes in `{...}`)

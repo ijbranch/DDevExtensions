@@ -12,7 +12,8 @@ unit VersionInfoKeys;
 /// Parsing and editing of the IDE's <c>VerInfo_Keys</c> project option: a <c>;</c>-separated list
 /// of <c>Name=Value</c> pairs.  Kept free of ToolsAPI so it can be unit-tested.  The RTL's
 /// <c>ExtractStrings</c> must not be used for it: it treats <c>'</c> and <c>"</c> as quotes, so a
-/// value such as <c>Ian's Company</c> swallowed every key after it.
+/// value such as <c>Ian's Company</c> swallowed every key after it.  Also holds
+/// <see cref="ProjectRelativePath"/>, the other ToolsAPI-free piece of <c>ProjectResource</c>.
 /// </summary>
 
 interface
@@ -46,6 +47,16 @@ procedure SetVersionInfoKey( AList: TStrings; const AName, AValue: string );
 /// <param name="AValue">New value; may be empty.</param>
 /// <returns>The updated option value.</returns>
 function UpdateVersionInfoKey( const AKeys, AName, AValue: string ): string;
+
+/// <summary>
+/// Returns AFileName relative to the folder of the project AProjectFileName, as the project's
+/// <c>Icon_MainIcon</c> option stores it and as the IDE ( and <c>TIconResource.LoadFromProjectResource</c> )
+/// resolves it: against the project's folder.  A file on another drive comes back unchanged.
+/// </summary>
+/// <param name="AProjectFileName">Full path of the project file, such as <c>C:\proj\a.dproj</c>.</param>
+/// <param name="AFileName">Full path of the file, such as <c>C:\proj\icon.ico</c>.</param>
+/// <returns>The relative path, such as <c>icon.ico</c>.</returns>
+function ProjectRelativePath( const AProjectFileName, AFileName: string ): string;
 
 implementation
 
@@ -89,6 +100,13 @@ begin
   finally
     oList.Free;
   end;
+end;
+
+function ProjectRelativePath( const AProjectFileName, AFileName: string ): string;
+begin
+  // ExtractRelativePath takes the folder of its first argument: a folder without a trailing delimiter
+  // would be read as a file name, giving a path relative to the project folder's parent.
+  Result            := ExtractRelativePath( IncludeTrailingPathDelimiter( ExtractFilePath( AProjectFileName ) ), AFileName );
 end;
 
 end.

@@ -370,6 +370,9 @@ var
   h                 : THandle;
   S                 : UTF8String;
 begin
+  // No compiler table ( not found, or refused by OrgSlotsAreCode ): there is nothing to read through
+  if not Assigned( OrgPascalComInOut.Open ) or not Assigned( OrgPascalComInOut.Close ) then
+    Exit( nil );
   S                 := UTF8Encode( Filename );
 
   h                 := OrgPascalComInOut.Open( PAnsiChar( S ) );
@@ -450,7 +453,13 @@ begin
         Stream.Free;
 
       if hFile <> INVALID_HANDLE_VALUE then
-        Result      := TOpenFile.Create( Filename, hFile, TOrgStream.Create( hFile, OrgStreamData ), True )
+      begin
+        // TCachedOrgStream may already have read the file to its end ( AlterFile is called after it ): rewind,
+        // or the compiler reads the unit from where that read stopped and compiles it truncated or empty.
+        // Seek goes through the compiler's own callback, which the compiler itself calls on this handle.
+        OrgStreamData.Seek( hFile, 0, 0 );
+        Result      := TOpenFile.Create( Filename, hFile, TOrgStream.Create( hFile, OrgStreamData ), True );
+      end
       else
         Result      := TOpenFile( INVALID_HANDLE_VALUE );
     end;
@@ -842,6 +851,55 @@ begin
   OrgPascalStreamData.FileStatus := OrgPascalComInOut.FileStatus;
 end;
 
+/// <summary>
+/// True when every slot <see cref="SetPascalComInOut"/> replaces holds an address in committed, executable
+/// memory, as a function pointer must.  The <c>TPascalComInOut</c> layout is assumed, not read from the IDE: an
+/// update that moved its fields would put data where a function pointer is expected, and patching then would
+/// overwrite the wrong fields of the compiler's table.  Not a proof of the layout, only a cheap refusal of a
+/// table that is plainly not one.
+/// </summary>
+/// <returns>True when all twelve original slots point into executable memory.</returns>
+function OrgSlotsAreCode: Boolean;
+
+  function IsCode( P: Pointer ): Boolean;
+  const
+    cExecute        = PAGE_EXECUTE or PAGE_EXECUTE_READ or PAGE_EXECUTE_READWRITE or PAGE_EXECUTE_WRITECOPY;
+  var
+    MemInfo         : TMemoryBasicInformation;
+  begin
+    Result          := ( P <> nil ) and ( VirtualQuery( P, MemInfo, SizeOf( MemInfo ) ) = SizeOf( MemInfo ) ) and
+      ( MemInfo.State = MEM_COMMIT ) and ( MemInfo.Protect and cExecute <> 0 );
+  end;
+
+begin
+  Result            := IsCode( @OrgPascalComInOut.Open ) and IsCode( @OrgPascalComInOut.Read ) and
+    IsCode( @OrgPascalComInOut.CreateV ) and IsCode( @OrgPascalComInOut.Create ) and
+    IsCode( @OrgPascalComInOut.Flush ) and IsCode( @OrgPascalComInOut.Write ) and
+    IsCode( @OrgPascalComInOut.Seek ) and IsCode( @OrgPascalComInOut.FileStatus ) and
+    IsCode( @OrgPascalComInOut.Close ) and IsCode( @OrgPascalComInOut.FileNameDate ) and
+    IsCode( @OrgPascalComInOut.BMessage ) and IsCode( @OrgPascalComInOut.MultiLineMessage );
+end;
+
+/// <summary>
+/// Patches the compiler's table when its original slots look like code ( <see cref="OrgSlotsAreCode"/> );
+/// otherwise leaves it untouched, forgets it and its original slots, and says once that compile interception is off.
+/// </summary>
+procedure SetPascalComInOutIfSane;
+begin
+  if OrgSlotsAreCode then
+    SetPascalComInOut
+  else
+  begin
+    PascalComInOut  := nil;
+    // Forget the rejected slots too: they are copied on into OrgPascalStreamData, and a plug-in's GetFileContent or the
+    // notifier's error path would call through them.  Zero slots are what a table that was never found leaves; the
+    // compiler never calls our hooks then, and ReadFileContent and the notifier test for them.
+    FillChar( OrgPascalComInOut, SizeOf( OrgPascalComInOut ), 0 );
+    MessageBox( 0, 'The compiler callback table of this IDE does not have the expected layout: compile interception ' +
+      'is off.', 'CompileInterceptor', MB_OK or MB_ICONWARNING );
+  end;
+end;
+
 procedure InitCompileInterceptor;
 const
   // = 9
@@ -877,6 +935,14 @@ begin
     Exit;
 
   CompileInterceptorServices := TCompileInterceptorServices.Create( nil );
+
+  // No supported IDE was found by IdeDllNames' initialization, which could not say so inside DllMain: say it
+  // here, outside the loader lock, and patch nothing ( the services stay, so RegisterInterceptor still works ).
+  if IdeVersionError <> '' then
+  begin
+    MessageBox( 0, PChar( IdeVersionError + ': compile interception is off.' ), 'CompileInterceptor', MB_OK or MB_ICONERROR );
+    Exit;
+  end;
 
 {$IFDEF WIN64}
   // Win64: SetPascalComInOut rewrites the Pascal compiler's I/O callback table by
@@ -960,7 +1026,7 @@ begin
       PascalComInOut := PascalProc^;
       OrgPascalComInOut := PascalComInOut^;
 
-      SetPascalComInOut;
+      SetPascalComInOutIfSane;
     end;
 
   end
@@ -973,7 +1039,7 @@ begin
       PascalComInOut := GetDccCallbacks( );
       OrgPascalComInOut := PascalComInOut^;
 
-      SetPascalComInOut;
+      SetPascalComInOutIfSane;
     end;
   end;
 

@@ -1,6 +1,6 @@
 # DDevExtensions Help Guide
 
-Version 3.26.23 | Comprehensive Feature Reference
+Version 3.26.24 | Comprehensive Feature Reference
 
 ---
 
@@ -86,6 +86,7 @@ The 32-bit IDE host (`bin\bds.exe`) is unchanged and remains the primary target 
 - Start Parameter Manager: the parameter list is shown on the toolbar, but the selected parameters are not passed to the program being run (they are applied through `TDebugger.Run` / `GetRunParams` redirects, which `RedirectOrgCall` leaves uninstalled on Win64)
 - Find Unit / Use Unit Replacement Dialog: the IDE's own dialogs stay in use (the `TViewDialog` and Use Unit command redirects are not installed); since 3.26.23 its option is shown disabled there and labelled "( 32-bit IDE only )"
 - Tab closing the Code Insight list (`CodeInsightHandling`)
+- Save tracking of modules opened after start-up: without the IDE notifier, the shared module list ( `ModuleData` ) learns of a module only when something looks it up, so File Cleaner does not clean after saving a module opened later.  DFM Link Guard and External Mod Monitor each look up every open module every few seconds, so with either of them on ( both are on by default ) a module is tracked within a few seconds of opening; with both off, only the modules open when DDevExtensions started are tracked
 - Chain-back callers of `RedirectOrgCall` / `CodeRedirect` — hooks whose replacement calls the original function still need a trampoline that does not port to Win64, so they remain inactive.
 
 **Shown as unavailable since 3.24.16.**  Options that cannot work on the 64-bit IDE are disabled there, with the hint "Not available on the 64-bit IDE", rather than left to look as if they work.  Their settings are kept for the 32-bit IDE, which shares the configuration file:
@@ -1891,6 +1892,8 @@ Since 3.24.16 it watches the folder of every unit in the open projects, not only
 - `.ddp` files
 - Empty `Model` folders (off by default since 3.24.16: an empty Model folder is usually deliberate; modules not yet saved to disk are skipped)
 - Empty `__history` folders
+
+**64-bit IDE:** a module opened after the IDE started is cleaned after its saves only once DFM Link Guard or External Mod Monitor has picked it up ( within a few seconds, when either is on ); see "Features inactive on the 64-bit IDE host".
 
 ---
 

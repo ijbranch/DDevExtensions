@@ -751,7 +751,7 @@ begin
       else if AnsiSameText( ExtractFilePath( FFileName ), ( BorlandIDEServices as IOTAServices ).GetBinDirectory ) then
         IconFileName := '$(BDS)\bin\' + ExtractFileName( FFileName )
       else
-        IconFileName := ExtractRelativePath( ExtractFileDir( AProject.FileName ), FFileName );
+        IconFileName := ProjectRelativePath( AProject.FileName, FFileName );
 
       if ( Configurations.ActiveConfiguration <> BuildConfig ) and ( Configurations.ActiveConfiguration.Value[ sIcon_MainIcon ] <> '' ) then
       begin

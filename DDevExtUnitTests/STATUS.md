@@ -31,7 +31,7 @@
 - **TestProjectGroupSorterDUnitX.pas** - 17 cases (`ProjectGroupSorterCore`)
 - **TestUsesClauseManagerCoreDUnitX.pas** - 50 cases (`UsesClauseManagerCore`)
 - **TestDecirculariserCoreDUnitX.pas** - 43 cases (`DecirculariserCore`)
-- 28 further fixtures, 519 tests in all on Win64 as of 2026-12-10: the full list is in `README.md`
+- 28 further fixtures, 522 tests in all on Win64 as of 2026-12-10: the full list is in `README.md`
 
 **Original Console Tests:** retired 2026-10-21.  `DDevExtUnitTests.dpr` and its six `Test*.pas`
 units were ported into the DUnitX fixtures `TestDelphiLexerDUnitX`, `TestDelphiParserContainersDUnitX`,
@@ -123,7 +123,7 @@ DDevExtUnitTestsDUnitX.exe
 ```
 
 Opens VCL GUI (only when built with `GUI_TEST_RUNNER` defined; otherwise the exe is the console runner) showing:
-- 519 tests (2026-12-10; 29 when this was first written) organized by category
+- 522 tests (2026-12-10; 29 when this was first written) organized by category
 - Real-time pass/fail status
 - Detailed failure messages
 - Execution time per test
@@ -135,7 +135,7 @@ None open.  `TestDelphiParserContainersDUnitX.TestHashtableCaseSensitive` was re
 until the same day's fix: the Shared units tested `COMPILER6_UP` and friends, which nothing defined
 for them (`DelphiParser.inc` was empty), so they compiled their Delphi 5 branches.  The conditionals
 are now resolved away and all 191 tests pass.  See `../UnitTestCoverage-Plan.md`.  (2026-11-28: the suite
-is 519 tests on Win64, all passing.)
+is 522 tests on Win64, all passing.)
 
 `UsesClauseManagerCore` carried one deliberate characterisation test,
 `TestDuplicateUnitNameCurrentlyRaises`, which pinned a known defect: two search-path directories holding
