@@ -21,7 +21,7 @@ interface
 
 uses
   Winapi.Windows, Winapi.Messages, System.SysUtils, System.Classes, Vcl.Graphics, Vcl.Controls, Vcl.Forms,
-  Vcl.Dialogs, Vcl.StdCtrls, Vcl.ComCtrls, Vcl.ExtCtrls, Vcl.Menus, Vcl.Clipbrd, System.Generics.Collections,
+  Vcl.Dialogs, Vcl.StdCtrls, Vcl.ComCtrls, Vcl.ExtCtrls, Vcl.Menus, System.Generics.Collections,
   FrmBase, EmptyEventHandlerDetector, ToolsAPI, Vcl.Buttons;
 
 type
@@ -132,7 +132,7 @@ implementation
 {$R *.dfm}
 
 uses
-  ToolsAPIHelpers, ProjectSources;
+  ToolsAPIHelpers, ProjectSources, IdeUnitSource;
 
 function SafeGetSubItem( Item: TListItem; Index: Integer ): string;
 begin
@@ -390,54 +390,13 @@ end;
 procedure TFormEmptyEventHandlerDetector.OpenSelectedFile;
 var
   Item              : TListItem;
-  FileName          : string;
-  LineNum           : Integer;
-  ModuleServices    : IOTAModuleServices;
-  Module            : IOTAModule;
-  SourceEditor      : IOTASourceEditor;
-  EditView          : IOTAEditView;
-  I                 : Integer;
 begin
   Item              := ListView.Selected;
   if Item = nil then
     Exit;
 
-  FileName          := SafeGetSubItem( Item, 2 ); // File path is in SubItems[2]
-  LineNum           := StrToIntDef( SafeGetSubItem( Item, 1 ), 1 );
-
-  if not FileExists( FileName ) then
-  begin
-    ShowMessage( 'File not found: ' + FileName );
-    Exit;
-  end;
-
-  if Supports( BorlandIDEServices, IOTAModuleServices, ModuleServices ) then
-  begin
-    Module          := ModuleServices.OpenModule( FileName );
-    if Module <> nil then
-    begin
-      for I := 0 to Module.ModuleFileCount - 1 do
-      begin
-        if Supports( Module.ModuleFileEditors[ I ], IOTASourceEditor, SourceEditor ) then
-        begin
-          SourceEditor.Show;
-          // A freshly opened editor can momentarily report zero edit views;
-          // guard the index rather than risk an out-of-range access.
-          if SourceEditor.EditViewCount > 0 then
-          begin
-            EditView := SourceEditor.EditViews[ 0 ];
-            if EditView <> nil then
-            begin
-              EditView.Position.Move( LineNum, 1 );
-              EditView.MoveViewToCursor;
-              EditView.Paint;
-            end;
-          end;
-          Break;
-        end;
-      end;
-    end;
-  end;
+  // The file path is in SubItems[ 2 ], the line in SubItems[ 1 ].
+  OpenFileAtLine( SafeGetSubItem( Item, 2 ), StrToIntDef( SafeGetSubItem( Item, 1 ), 1 ), 1 );
 end;
 
 procedure TFormEmptyEventHandlerDetector.mnuOpenFileClick( Sender: TObject );
@@ -465,7 +424,7 @@ begin
               ] ) );
     end;
 
-    Clipboard.AsText := SL.Text;
+    CopyTextToClipboard( SL.Text );
   finally
     SL.Free;
   end;

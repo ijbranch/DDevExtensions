@@ -93,6 +93,17 @@ procedure CheckProjectUnchanged( const AIdentity: IInterface );
 /// <returns>False when the project was closed or another one made active.</returns>
 function IsActiveProject( const AIdentity: IInterface ): Boolean;
 
+/// <summary>The form of a unit as text: the open designer's form when it is loaded ( unsaved
+/// changes included ), else the .dfm on disk, converted to text when it is binary.  The unit's own
+/// source is not read: take it from <c>ReadUnitSource</c>, which prefers the editor buffer.</summary>
+/// <param name="APasFileName">The unit.</param>
+/// <param name="AFormText">Receives the form text; empty when the unit has no form.</param>
+/// <returns>False when a form exists but cannot be converted: what it streams is then unknown, so
+/// nothing the unit uses may be judged unused.</returns>
+/// <exception cref="EInOutError">Raised when the .dfm exists but cannot be read ( TFile.ReadAllBytes ).</exception>
+/// <exception cref="EFOpenError">Raised when the .dfm exists but cannot be opened.</exception>
+function ReadUnitFormText( const APasFileName: string; out AFormText: string ): Boolean;
+
 /// <summary>Puts text on the clipboard, reporting a clipboard held by another process instead of
 /// raising.</summary>
 /// <param name="AText">The text to copy.</param>
@@ -249,13 +260,14 @@ begin
     ShowMessage( 'No source file is associated with this entry.' );
     Exit;
   end;
-  if ( not FileExists( AFileName ) ) then
+  if ( not Supports( BorlandIDEServices, IOTAModuleServices, ModuleServices ) ) then
+    Exit;
+  { A unit open in the IDE opens from memory, even one never saved; only a closed one needs its file. }
+  if ( ModuleServices.FindModule( AFileName ) = nil ) and ( not FileExists( AFileName ) ) then
   begin
     ShowMessage( 'File not found: ' + AFileName );
     Exit;
   end;
-  if ( not Supports( BorlandIDEServices, IOTAModuleServices, ModuleServices ) ) then
-    Exit;
 
   try
     Module          := ModuleServices.OpenModule( AFileName );
@@ -275,7 +287,7 @@ begin
   SourceEditor      := nil;
   for var I := 0 to Module.ModuleFileCount - 1 do
     if Supports( Module.ModuleFileEditors[ I ], IOTASourceEditor, SourceEditor ) and
-      SameText( SourceEditor.FileName, AFileName ) then
+      SameText( ExpandFileName( SourceEditor.FileName ), ExpandFileName( AFileName ) ) then
       Break
     else
       SourceEditor  := nil;
@@ -297,7 +309,7 @@ begin
   { A result can be older than the buffer: a line past the end goes to the last line. }
   var iLine         := Min( ALine, Max( 1, SourceEditor.GetLinesInBuffer ) );
   EditView.Position.Move( iLine, Max( 1, AColumn ) );
-  EditView.MoveViewToCursor;
+  EditView.Center( iLine, Max( 1, AColumn ) );
   EditView.Paint;
 end;
 
@@ -332,6 +344,45 @@ procedure CheckProjectUnchanged( const AIdentity: IInterface );
 begin
   if ( not IsActiveProject( AIdentity ) ) then
     Abort;
+end;
+
+function ReadUnitFormText( const APasFileName: string; out AFormText: string ): Boolean;
+var
+  SourceEditor      : IOTASourceEditor;
+  DfmBytes          : TBytes;
+begin
+  AFormText         := '';
+  DfmBytes          := nil;
+  { The open designer's form, when it gives one; the unit's own source is never read here. }
+  var FormEditor    := FindOpenFormEditor( APasFileName, SourceEditor );
+  if ( FormEditor <> nil ) then
+  begin
+    var Stream      := TBytesStream.Create;
+    try
+      SaveFormResourceTo( FormEditor, Stream );
+      DfmBytes      := Copy( Stream.Bytes, 0, Stream.Size );
+    finally
+      Stream.Free;
+    end;
+    if ( not HasFormObject( DfmBytes ) ) then
+      DfmBytes      := nil;
+  end;
+  if ( DfmBytes = nil ) then
+  begin
+    var sDfmFile    := ChangeFileExt( APasFileName, '.dfm' );
+    if ( not FileExists( sDfmFile ) ) then
+      Exit( True );
+    DfmBytes        := TFile.ReadAllBytes( sDfmFile );
+  end;
+  try
+    AFormText       := DfmBytesToText( DfmBytes );
+    Result          := True;
+  except
+    on EParserError do
+      Result        := False;
+    on EReadError do
+      Result        := False;
+  end;
 end;
 
 procedure CopyTextToClipboard( const AText: string );

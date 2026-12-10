@@ -21,7 +21,7 @@ interface
 
 uses
   Winapi.Windows, Winapi.Messages, System.SysUtils, System.Classes, Vcl.Graphics, Vcl.Controls, Vcl.Forms,
-  Vcl.Dialogs, Vcl.StdCtrls, Vcl.ComCtrls, Vcl.ExtCtrls, Vcl.Menus, Vcl.Clipbrd, System.Generics.Collections,
+  Vcl.Dialogs, Vcl.StdCtrls, Vcl.ComCtrls, Vcl.ExtCtrls, Vcl.Menus, System.Generics.Collections,
   System.Generics.Defaults, FrmBase, UnusedUnitDetector, UnusedUnitCore, ToolsAPI, Vcl.Buttons;
 
 type
@@ -142,7 +142,7 @@ implementation
 {$R *.dfm}
 
 uses
-  ToolsAPIHelpers;
+  ToolsAPIHelpers, IdeUnitSource;
 
 function SafeGetSubItem( Item: TListItem; Index: Integer ): string;
 begin
@@ -407,51 +407,15 @@ end;
 procedure TFormUnusedUnitDetector.OpenSelectedFile;
 var
   Idx               : Integer;
-  UnusedInfo        : TUnusedUnitInfo;
-  ModuleServices    : IOTAModuleServices;
-  Module            : IOTAModule;
-  SourceEditor      : IOTASourceEditor;
-  EditView          : IOTAEditView;
-  I                 : Integer;
 begin
-
   if ListView.Selected = nil then
     Exit;
 
   Idx               := NativeInt( ListView.Selected.Data );
-
   if ( Idx < 0 ) or ( Idx >= Length( FUnusedUnits ) ) then
     Exit;
 
-  UnusedInfo        := FUnusedUnits[ Idx ];
-
-  if Supports( BorlandIDEServices, IOTAModuleServices, ModuleServices ) then
-  begin
-    Module          := ModuleServices.OpenModule( UnusedInfo.SourceFileName );
-
-    if Module <> nil then
-    begin
-
-      for I := 0 to Module.ModuleFileCount - 1 do
-      begin
-
-        if Supports( Module.ModuleFileEditors[ I ], IOTASourceEditor, SourceEditor ) then
-        begin
-          SourceEditor.Show;
-
-          if SourceEditor.EditViewCount > 0 then
-          begin
-            EditView := SourceEditor.EditViews[ 0 ];
-            EditView.SetTopLeft( UnusedInfo.LineNumber, 1 );
-            EditView.Center( UnusedInfo.LineNumber, 1 );
-          end;
-
-          Break;
-        end;
-      end;
-    end;
-  end;
-
+  OpenFileAtLine( FUnusedUnits[ Idx ].SourceFileName, FUnusedUnits[ Idx ].LineNumber, 1 );
 end;
 
 procedure TFormUnusedUnitDetector.mnuOpenFileClick( Sender: TObject );
@@ -484,7 +448,7 @@ begin
               ] ) );
     end;
 
-    Clipboard.AsText := SL.Text;
+    CopyTextToClipboard( SL.Text );
   finally
     SL.Free;
   end;

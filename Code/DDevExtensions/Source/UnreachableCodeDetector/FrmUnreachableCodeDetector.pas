@@ -127,7 +127,7 @@ implementation
 {$R *.dfm}
 
 uses
-  ToolsAPIHelpers, Vcl.Clipbrd, ProjectSources;
+  ToolsAPIHelpers, ProjectSources, IdeUnitSource;
 
 var
   /// <summary>Singleton detector form instance (nil when the form is not open).</summary>
@@ -355,66 +355,8 @@ begin
 end;
 
 procedure TFormUnreachableCodeDetector.OpenItem( const Item: TUnreachableCodeItem );
-var
-  ModuleServices    : IOTAModuleServices;
-  Module            : IOTAModule;
-  SourceEditor      : IOTASourceEditor;
-  EditView          : IOTAEditView;
-  I                 : Integer;
 begin
-
-  if not FileExists( Item.FileName ) then
-  begin
-    ShowMessage( 'Source file not found: ' + Item.FileName );
-    Exit;
-  end;
-
-  if Supports( BorlandIDEServices, IOTAModuleServices, ModuleServices ) then
-  begin
-    try
-      Module        := ModuleServices.OpenModule( Item.FileName );
-    except
-      on E: Exception do
-      begin
-        ShowMessage( Format( 'Could not open %s'#13#10'%s', [ Item.FileName, E.Message ] ) );
-        Exit;
-      end;
-    end;
-
-    if Module = nil then
-    begin
-      ShowMessage( 'Could not open ' + Item.FileName );
-      Exit;
-    end;
-
-    SourceEditor    := nil;
-
-    for I := 0 to Module.ModuleFileCount - 1 do
-    begin
-
-      if Supports( Module.ModuleFileEditors[ I ], IOTASourceEditor, SourceEditor ) then
-      begin
-        SourceEditor.Show;
-
-        if SourceEditor.EditViewCount > 0 then
-        begin
-          EditView  := SourceEditor.EditViews[ 0 ];
-
-          if EditView <> nil then
-          begin
-            EditView.Position.GotoLine( Item.Line );
-            EditView.Center( Item.Line, 1 );
-          end;
-        end;
-
-        Break;
-      end;
-    end;
-
-    if SourceEditor = nil then
-      ShowMessage( 'No source editor available for ' + ExtractFileName( Item.FileName ) );
-  end;
-
+  OpenFileAtLine( Item.FileName, Item.Line, 1 );
 end;
 
 procedure TFormUnreachableCodeDetector.btnExportClick( Sender: TObject );

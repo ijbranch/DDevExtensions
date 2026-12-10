@@ -106,44 +106,7 @@ implementation
 
 uses
   Vcl.Forms, Vcl.Controls, Vcl.Dialogs, ToolsAPIHelpers, AppConsts,
-  FrmUnusedUnitDetector, FrmeOptionPageUnusedUnitDetector;
-
-/// <summary>Reads a form file as text; a binary .dfm is converted to its text form.</summary>
-/// <param name="FileName">Full path of the .dfm.</param>
-/// <param name="FormText">Receives the form text; empty when there is no form file.</param>
-/// <returns>
-/// False when the form file exists but cannot be converted: its streamed classes are then unknown,
-/// so the unit must not be analysed (a unit used only by its form would look unused).
-/// </returns>
-/// <exception cref="EStreamError">Raised when the form file exists but cannot be opened.</exception>
-function ReadFormText( const FileName: string; out FormText: string ): Boolean;
-begin
-  FormText          := '';
-  Result            := True;
-  if not FileExists( FileName ) then
-    Exit;
-
-  var oInput        := TFileStream.Create( FileName, fmOpenRead or fmShareDenyWrite );
-  try
-    var oText       := TStringStream.Create( '', TEncoding.UTF8 );
-    try
-      try
-        if TestStreamFormat( oInput ) = sofBinary then
-          ObjectResourceToText( oInput, oText )
-        else
-          oText.CopyFrom( oInput, 0 );
-        FormText    := oText.DataString;
-      except
-        on E: EParserError do
-          Result    := False;
-      end;
-    finally
-      oText.Free;
-    end;
-  finally
-    oInput.Free;
-  end;
-end;
+  FrmUnusedUnitDetector, FrmeOptionPageUnusedUnitDetector, IdeUnitSource;
 
 function AnalyzeProject( Analyzer: TUnitAnalyzer; const Project: IOTAProject; OnProgress: TSourceScanProgressEvent;
   out AllUnusedUnits: TArray<TUnusedUnitInfo>; out SkippedFiles: Integer ): Boolean;
@@ -226,7 +189,9 @@ begin
 
         try
           var sFormText: string;
-          if not ReadFormText( ChangeFileExt( sFileName, '.dfm' ), sFormText ) then
+          // The form from the open designer when it is loaded ( unsaved changes included ), else the
+          // .dfm: the .pas comes from the buffer, so the disk .dfm alone could be out of step with it.
+          if not ReadUnitFormText( sFileName, sFormText ) then
           begin
             Inc( SkippedFiles );
             Continue;
@@ -243,6 +208,8 @@ begin
             Inc( SkippedFiles ); // locked / unreadable unit: skip it, the rest of the scan still runs
           on E: EOSError do
             Inc( SkippedFiles );
+          on E: EInOutError do
+            Inc( SkippedFiles ); // TFile.ReadAllBytes: path too long, or the file went meanwhile
         end;
       end;
     finally

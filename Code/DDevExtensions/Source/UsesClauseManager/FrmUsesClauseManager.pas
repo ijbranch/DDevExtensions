@@ -21,7 +21,7 @@ interface
 
 uses
   Winapi.Windows, Winapi.Messages, System.SysUtils, System.Classes, Vcl.Graphics, Vcl.Controls, Vcl.Forms,
-  Vcl.Dialogs, Vcl.StdCtrls, Vcl.ComCtrls, Vcl.ExtCtrls, Vcl.Menus, Vcl.Clipbrd, System.Generics.Collections,
+  Vcl.Dialogs, Vcl.StdCtrls, Vcl.ComCtrls, Vcl.ExtCtrls, Vcl.Menus, System.Generics.Collections,
   System.Generics.Defaults, FrmBase, UsesClauseManager, ToolsAPI, Vcl.Buttons;
 
 type
@@ -178,7 +178,7 @@ implementation
 {$R *.dfm}
 
 uses
-  ToolsAPIHelpers;
+  ToolsAPIHelpers, IdeUnitSource;
 
 function SafeGetSubItem( Item: TListItem; Index: Integer ): string;
 begin
@@ -518,30 +518,11 @@ begin
 end;
 
 procedure TFormUsesClauseManager.OpenSelectedFile;
-var
-  ModuleServices    : IOTAModuleServices;
-  Module            : IOTAModule;
-  SourceEditor      : IOTASourceEditor;
-  I                 : Integer;
 begin
   if FCurrentFileName = '' then
     Exit;
 
-  if Supports( BorlandIDEServices, IOTAModuleServices, ModuleServices ) then
-  begin
-    Module          := ModuleServices.OpenModule( FCurrentFileName );
-    if Module <> nil then
-    begin
-      for I := 0 to Module.ModuleFileCount - 1 do
-      begin
-        if Supports( Module.ModuleFileEditors[ I ], IOTASourceEditor, SourceEditor ) then
-        begin
-          SourceEditor.Show;
-          Break;
-        end;
-      end;
-    end;
-  end;
+  OpenFileAtLine( FCurrentFileName, 0, 0 );
 end;
 
 procedure TFormUsesClauseManager.mnuOpenFileClick( Sender: TObject );
@@ -786,7 +767,7 @@ begin
               ] ) );
     end;
 
-    Clipboard.AsText := SL.Text;
+    CopyTextToClipboard( SL.Text );
   finally
     SL.Free;
   end;

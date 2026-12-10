@@ -199,7 +199,7 @@ type
 implementation
 
 uses
-  Vcl.Forms, Vcl.Clipbrd, Vcl.Dialogs;
+  Vcl.Forms, Vcl.Dialogs, IdeUnitSource;
 
 const
   sLocalIncludeParamFileName = '$(ParamFileName).local';
@@ -792,7 +792,7 @@ var
   S                 : string;
 begin
   if TStartParameterControl.GetActiveParams( S, False ) then
-    Clipboard.AsText := S
+    CopyTextToClipboard( S )
   else
     inherited;
 end;

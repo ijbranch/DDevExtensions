@@ -22,7 +22,7 @@ interface
 
 uses
   Winapi.Windows, Winapi.Messages, System.SysUtils, System.Classes, Vcl.Graphics, Vcl.Controls, Vcl.Forms,
-  Vcl.Dialogs, Vcl.StdCtrls, Vcl.ComCtrls, Vcl.ExtCtrls, Vcl.Clipbrd, Vcl.Menus, System.Math,
+  Vcl.Dialogs, Vcl.StdCtrls, Vcl.ComCtrls, Vcl.ExtCtrls, Vcl.Menus, System.Math,
   ToolsAPI, FrmBase, CompileProgress, UnitMetrics, Vcl.Buttons;
 
 type
@@ -218,6 +218,9 @@ var
 implementation
 
 {$R *.dfm}
+
+uses
+  IdeUnitSource;
 
 class procedure TFormBuildStatistics.CloseInstance;
 begin
@@ -415,7 +418,7 @@ begin
               Item.SubItems[ 2 ], Item.SubItems[ 3 ] ] ) );
     end;
 
-    Clipboard.AsText := SL.Text;
+    CopyTextToClipboard( SL.Text );
   finally
     SL.Free;
   end;
@@ -844,7 +847,7 @@ begin
               Item.SubItems[ 5 ] ] ) );
     end;
 
-    Clipboard.AsText := SL.Text;
+    CopyTextToClipboard( SL.Text );
   finally
     SL.Free;
   end;

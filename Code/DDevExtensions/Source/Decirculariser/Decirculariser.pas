@@ -102,7 +102,7 @@ var
 implementation
 
 uses
-  UsesClauseManagerCore, ToolsAPIHelpers, IdeUnitSource, DfmPasConsistencyCore,
+  UsesClauseManagerCore, ToolsAPIHelpers, IdeUnitSource,
   FrmDecirculariser, FrmeOptionPageDecirculariser;
 
 function AddProjectUnits( const AProject: IOTAProject; AAnalyser: TDecirculariser;
@@ -110,7 +110,6 @@ function AddProjectUnits( const AProject: IOTAProject; AAnalyser: TDecircularise
 var
   sUnit             : string;
   Source            : UTF8String;
-  DfmBytes          : TBytes;
   sFormText         : string;
   bFormReadable     : Boolean;
 begin
@@ -130,29 +129,16 @@ begin
     end;
 
     { An open unit is read from the editor, so the analysis sees what the user sees, and is what a
-      removal edits.  ReadFormUnit gives the form ( the open designer's, else the .dfm ); its .pas
-      half is not used, because with the unit open as code but its designer not loaded it is the
-      disk copy, not the buffer.  The form's words count as references: the designer adds a data
-      module to a form's uses clause for a link its code never names. }
+      removal edits; ReadUnitFormText gives the form ( the open designer's, else the .dfm ).  The
+      form's words count as references: the designer adds a data module to a form's uses clause for
+      a link its code never names. }
     sFormText       := '';
-    bFormReadable   := True;
     try
       if ( not ReadUnitSource( sFile, Source ) ) then
         Continue;
-      var FormPasHalf: UTF8String;
-      if ReadFormUnit( sFile, FormPasHalf, DfmBytes ) then
-      begin
-        try
-          sFormText := DfmBytesToText( DfmBytes );
-        except
-          { A corrupt binary form: what it links to is unknown, so none of the unit's entries is
-            offered for removal. }
-          on EParserError do
-            bFormReadable := False;
-          on EReadError do
-            bFormReadable := False;
-        end;
-      end;
+      { A corrupt binary form: what it links to is unknown, so none of the unit's entries is
+        offered for removal. }
+      bFormReadable := ReadUnitFormText( sFile, sFormText );
     except
       { One unreadable unit should not cost the whole analysis: a locked or vanished file. }
       on EFOpenError do
