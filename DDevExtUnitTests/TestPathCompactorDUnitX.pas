@@ -146,6 +146,19 @@ type
     /// </summary>
     [ Test ]
     procedure TestDefinedButDivergentMacroIsLeftAlone;
+    /// <summary>
+    /// Proves <c>AbsoluteDirList</c> resolves a relative entry against the given folder, keeps an absolute one and
+    /// drops an empty one, so Open File at Cursor can resolve a project's search path without setting the IDE's
+    /// shared current directory ( review 2026-12-10, Low #15 ).
+    /// </summary>
+    [ Test ]
+    procedure TestAbsoluteDirListResolvesAgainstBase;
+    /// <summary>
+    /// Proves <c>FindFileInDirs</c> never looks in the current directory: with the same file there and in a listed
+    /// folder, the listed one is found, and a file only in the current directory is not found at all.
+    /// </summary>
+    [ Test ]
+    procedure TestFindFileInDirsSkipsCurrentDir;
   end;
 
 implementation
@@ -1139,6 +1152,38 @@ begin
     Divergent.Free;
     Analysis.Free;
     Macros.Free;
+  end;
+end;
+
+procedure TTestPathCompactor.TestAbsoluteDirListResolvesAgainstBase;
+begin
+  Assert.AreEqual( 'C:\Proj\lib;D:\Abs;C:\Proj\App\sub', AbsoluteDirList( '..\lib;D:\Abs;;sub', 'C:\Proj\App' ) );
+  // Root-relative entries take the base folder's drive or share, never the current one; '/' is a separator too.
+  Assert.AreEqual( 'Q:\inc;Q:\fwd', AbsoluteDirList( '\inc;/fwd', 'Q:\Proj\App' ) );
+  Assert.AreEqual( '\\srv\share\inc', AbsoluteDirList( '\inc', '\\srv\share\Proj' ) );
+end;
+
+procedure TTestPathCompactor.TestFindFileInDirsSkipsCurrentDir;
+begin
+  var sRoot         := TPath.Combine( TPath.GetTempPath, 'DDevExtFindFile' + TGUID.NewGuid.ToString );
+  var sCurrent      := TPath.Combine( sRoot, 'current' );
+  var sListed       := TPath.Combine( sRoot, 'listed' );
+  TDirectory.CreateDirectory( sCurrent );
+  TDirectory.CreateDirectory( sListed );
+  var sOldDir       := GetCurrentDir;
+  try
+    TFile.WriteAllText( TPath.Combine( sCurrent, 'Both.pas' ), 'unit Both;' );
+    TFile.WriteAllText( TPath.Combine( sListed, 'Both.pas' ), 'unit Both;' );
+    TFile.WriteAllText( TPath.Combine( sCurrent, 'OnlyHere.pas' ), 'unit OnlyHere;' );
+    SetCurrentDir( sCurrent );
+    var sListedBoth := TPath.Combine( sListed, 'Both.pas' );
+    Assert.AreEqual( sListedBoth, FindFileInDirs( 'Both.pas', sListed, sCurrent ) );
+    Assert.AreEqual( '', FindFileInDirs( 'OnlyHere.pas', sListed, sCurrent ), 'the current directory was searched' );
+    // A root-relative name comes back with its drive: IOTAActionServices.OpenFile needs the full name.
+    Assert.AreEqual( sListedBoth, FindFileInDirs( Copy( sListedBoth, 3, MaxInt ), sListed, sCurrent ) );
+  finally
+    SetCurrentDir( sOldDir );
+    TDirectory.Delete( sRoot, True );
   end;
 end;
 

@@ -46,6 +46,8 @@ begin
   Writeln( '  has a target; with <pairs.tsv>, also runs the DFM Link Guard''s rule over every past save and says which losses' );
   Writeln( '  are still lost.  --out writes links-today.csv and links-history.csv.  --files checks only the .dfm files listed' );
   Writeln( '  ( one full path per line; Check-DfmLinks.ps1 lists the ones git knows ).  Exit code 3 when anything is found.' );
+  Writeln;
+  Writeln( 'Exit code: 0 done, 1 bad command line, 2 a file failed ( or the run stopped on an error, printed ), 3 links found something.' );
 end;
 
 /// <summary>Quotes a value for a CSV field ( declared below ).</summary>
@@ -60,7 +62,7 @@ function TextOfDfm( const FileName: string ): string;
 begin
   Result            := '';
   if not FileExists( FileName ) then Exit;
-  var aBytes        := TFile.ReadAllBytes( FileName );
+  var aBytes        := ReadDfmFile( FileName );
   if not IsBinaryDfm( aBytes ) then Result := DfmBytesToText( aBytes );
 end;
 
@@ -151,8 +153,8 @@ begin
           Writeln( 'FAILED  ', sRepo, ' ', aCols[ 1 ], ' ', aCols[ 3 ], ': a file of the pair is missing ( ', aCols[ 4 ], ', ', aCols[ 5 ], ' )' );
           Continue;
         end;
-        var aOld    := TFile.ReadAllBytes( sOldFile );
-        var aNew    := TFile.ReadAllBytes( sNewFile );
+        var aOld    := ReadDfmFile( sOldFile );
+        var aNew    := ReadDfmFile( sNewFile );
         if IsBinaryDfm( aOld ) or IsBinaryDfm( aNew ) then Continue;
         var aLost   : TArray<TDfmLostLink>;
         try
@@ -218,7 +220,7 @@ begin
   for var sFolder in Folders do
     for var sFile in TDirectory.GetFiles( sFolder, '*.dfm', TSearchOption.soAllDirectories ) do
     begin
-      var aBytes    := TFile.ReadAllBytes( sFile );
+      var aBytes    := ReadDfmFile( sFile );
       if IsBinaryDfm( aBytes ) then
       begin
         Inc( iBinary );
@@ -276,8 +278,18 @@ begin
       var aCols     := sLine.Split( [ #9 ] );
       if ( Length( aCols ) < 6 ) or SameText( aCols[ 0 ], 'repo' ) then Continue;
       Inc( iPairs );
-      var aOld      := TFile.ReadAllBytes( TPath.Combine( sBase, aCols[ 4 ] ) );
-      var aNew      := TFile.ReadAllBytes( TPath.Combine( sBase, aCols[ 5 ] ) );
+      var sOldFile  := TPath.Combine( sBase, aCols[ 4 ] );
+      var sNewFile  := TPath.Combine( sBase, aCols[ 5 ] );
+      // As in links: a missing file fails its pair, not the whole run.
+      if not FileExists( sOldFile ) or not FileExists( sNewFile ) then
+      begin
+        Inc( iFailed );
+        Writeln( 'FAILED  ', aCols[ 0 ], ' ', aCols[ 1 ], ' ', aCols[ 3 ], ': a file of the pair is missing ( ', aCols[ 4 ], ', ',
+          aCols[ 5 ], ' )' );
+        Continue;
+      end;
+      var aOld      := ReadDfmFile( sOldFile );
+      var aNew      := ReadDfmFile( sNewFile );
       if IsBinaryDfm( aOld ) or IsBinaryDfm( aNew ) then
       begin
         Inc( iSkipped );

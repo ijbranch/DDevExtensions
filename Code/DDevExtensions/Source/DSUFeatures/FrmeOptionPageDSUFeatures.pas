@@ -287,7 +287,7 @@ implementation
 
 uses
   Main, DSUFeatures, System.StrUtils, IDEHooks, Hooking, IDEUtils, StrucViewSearch, ToolsAPIHelpers,
-  AppConsts, DisableAlphaSortClassCompletion;
+  AppConsts, DisableAlphaSortClassCompletion, PathCompactorCore;
 
 {$R *.dfm}
 
@@ -353,7 +353,16 @@ begin
   chkReplaceOpenFileAtCursor.Checked := FDSUFeatures.ReplaceOpenFileAtCursor;
   chkShowAllFrames.Checked := FDSUFeatures.ShowAllFrames;
   chkDontBreakOnSpawnedProcesses.Checked := FDSUFeatures.DontBreakOnSpawnedProcesses;
+{$IF CompilerVersion <= 28.0} // XE7-, XE8 replaced DExplorer with *.chm files
   chkKillDExplore.Checked := FDSUFeatures.KillDExplore;
+{$ELSE}
+  { Nothing to kill since XE8: the box goes, and the controls below it move up into its row. }
+  var iRowHeight    := chkConfirmDlgOnDebugCtrlF1.Top - chkKillDExplore.Top;
+  for var iI := 0 to chkKillDExplore.Parent.ControlCount - 1 do
+    if chkKillDExplore.Parent.Controls[ iI ].Top > chkKillDExplore.Top then
+      chkKillDExplore.Parent.Controls[ iI ].Top := chkKillDExplore.Parent.Controls[ iI ].Top - iRowHeight;
+  FreeAndNil( chkKillDExplore );
+{$IFEND}
   chkConfirmDlgOnDebugCtrlF1.Checked := FDSUFeatures.ConfirmDlgOnDebugCtrlF1;
   chkDisableAlphaSortClassCompletion.Checked := FDSUFeatures.DisableAlphaSortClassCompletion;
 {$IFDEF CPUX64}
@@ -393,7 +402,9 @@ begin
   FDSUFeatures.ReplaceOpenFileAtCursor := chkReplaceOpenFileAtCursor.Checked;
   FDSUFeatures.ShowAllFrames := chkShowAllFrames.Checked;
   FDSUFeatures.DontBreakOnSpawnedProcesses := chkDontBreakOnSpawnedProcesses.Checked;
+{$IF CompilerVersion <= 28.0} // XE7-, XE8 replaced DExplorer with *.chm files
   FDSUFeatures.KillDExplore := chkKillDExplore.Checked;
+{$IFEND}
   FDSUFeatures.ConfirmDlgOnDebugCtrlF1 := chkConfirmDlgOnDebugCtrlF1.Checked;
   FDSUFeatures.DisableAlphaSortClassCompletion := chkDisableAlphaSortClassCompletion.Checked;
   FDSUFeatures.Save;
@@ -464,7 +475,15 @@ end;
 
 procedure DesktopLoadRuntimeDesktop( Instance: TObject );
 begin
-  UndoEditorZoom;
+  { Runs inside the IDE's desktop switch: failing to undo the zoom must not stop the switch itself, so the
+    failure goes to the debug output. }
+  try
+    UndoEditorZoom;
+  except
+    on E: Exception do
+      OutputDebugString( PChar( 'DDevExtensions: could not undo the editor zoom before the desktop switch: ' + E.ClassName +
+        ': ' + E.Message ) );
+  end;
   CodeRestore( HookDesktopLoadRuntimeDesktop );
   try
     OrgLoadRuntimeDesktop( Instance );
@@ -1088,7 +1107,6 @@ const
     OptionConfig    : IOTAProjectOptionsConfigurations;
     BuildConfig     : IOTABuildConfiguration;
     Dirs            : TStrings;
-    CurDir          : string;
     I               : Integer;
   begin
     AppendPath( SearchPaths, ExtractFileDir( Project.FileName ) );
@@ -1107,20 +1125,16 @@ const
       else
         SplitPaths( Dirs, VarToStrDef( Project.ProjectOptions.Values[ 'UnitDir' ], '' ) );
 
-      CurDir        := GetCurrentDir;
-      try
-        SetCurrentDir( ExtractFileDir( Project.FileName ) );
-        for I := 0 to Dirs.Count - 1 do
-          AppendPath( SearchPaths, ExpandFileName( ExpandRootMacro( Dirs[ I ] ) ) );
-      finally
-        SetCurrentDir( CurDir );
-      end;
+      { A relative entry is resolved against the project's folder by name: setting the process's current
+        directory for it would change it under every other thread of the IDE. }
+      for I := 0 to Dirs.Count - 1 do
+        AppendPath( SearchPaths, AbsoluteDirList( ExpandRootMacro( Dirs[ I ] ), ExtractFileDir( Project.FileName ) ) );
     finally
       Dirs.Free;
     end;
   end;
 
-  function FindInSearchPath( const FileName, SearchPath: string; Namespaces: TStrings ): string;
+  function FindInSearchPath( const FileName, SearchPath, BaseDir: string; Namespaces: TStrings ): string;
   var
     I, Count        : Integer;
     Name, Dir, BaseName: string;
@@ -1141,22 +1155,22 @@ const
       else
         Name        := Dir + Namespaces[ I ] + BaseName;
 
-      Result        := FileSearch( Name, SearchPath );
+      Result        := FindFileInDirs( Name, SearchPath, BaseDir );
       if Result <> '' then
         Break;
-      Result        := FileSearch( Name + '.pas', SearchPath );
+      Result        := FindFileInDirs( Name + '.pas', SearchPath, BaseDir );
       if Result <> '' then
         Break;
-      Result        := FileSearch( Name + '.inc', SearchPath );
+      Result        := FindFileInDirs( Name + '.inc', SearchPath, BaseDir );
       if Result <> '' then
         Break;
-      Result        := FileSearch( Name + '.cpp', SearchPath );
+      Result        := FindFileInDirs( Name + '.cpp', SearchPath, BaseDir );
       if Result <> '' then
         Break;
-      Result        := FileSearch( Name + '.h', SearchPath );
+      Result        := FindFileInDirs( Name + '.h', SearchPath, BaseDir );
       if Result <> '' then
         Break;
-      Result        := FileSearch( Name + '.hpp', SearchPath );
+      Result        := FindFileInDirs( Name + '.hpp', SearchPath, BaseDir );
       if Result <> '' then
         Break;
     end;
@@ -1171,7 +1185,7 @@ var
   Module            : IOTAModule;
   EnvOptions        : IOTAEnvironmentOptions;
   SearchPath, IDESearchPath: string;
-  CurDir, FoundFileName: string;
+  BaseDir, FoundFileName: string;
 {$IF CompilerVersion >= 23.0} // Delphi XE2+
   Namespaces        : TStrings;
   PlatformName      : string;
@@ -1275,81 +1289,77 @@ begin
   AppendPath( SearchPath, IDESearchPath );
   SearchPath        := SplitAndConcatList( SearchPath, ';' ); // eliminates duplicates
 
-  CurDir            := GetCurrentDir;
-  try
-    if EditorFileProject <> nil then
-      SetCurrentDir( ExtractFileDir( EditorFileProject.FileName ) );
+  { The folder a relative name or search-path entry is taken from: the project's, as the IDE's own lookup does, or
+    else the current one.  Read, never set: the current directory is shared by every thread of the IDE.  The
+    search then gives a full file name, which IOTAActionServices.OpenFile needs. }
+  BaseDir           := '';
+  if EditorFileProject <> nil then
+    BaseDir         := ExtractFileDir( EditorFileProject.FileName );
+  if BaseDir = '' then
+    BaseDir         := GetCurrentDir;
+  SearchPath        := AbsoluteDirList( BaseDir + ';' + SearchPath, BaseDir );
 
-    FoundFileName   := FindInSearchPath( ModuleName, SearchPath, nil );
-    if ( FoundFileName = '' ) and ( ModuleName <> ModuleFileName ) then
-      FoundFileName := FindInSearchPath( ModuleFileName, SearchPath, nil );
+  FoundFileName   := FindInSearchPath( ModuleName, SearchPath, BaseDir, nil );
+  if ( FoundFileName = '' ) and ( ModuleName <> ModuleFileName ) then
+    FoundFileName := FindInSearchPath( ModuleFileName, SearchPath, BaseDir, nil );
 
 {$IF CompilerVersion >= 23.0} // Delphi XE2
-    if FoundFileName = '' then
-    begin
-      Namespaces    := TStringList.Create;
-      try
-        if EditorFileProject <> nil then
-        begin
-          if Supports( EditorFileProject.ProjectOptions, IOTAProjectOptionsConfigurations, Configurations ) then
-            ExtractStrings( [ ';' ], [ ], PChar( Configurations.ActiveConfiguration.Value[ DCCStrs.sNamespace ] ), Namespaces );
+  if FoundFileName = '' then
+  begin
+    Namespaces    := TStringList.Create;
+    try
+      if EditorFileProject <> nil then
+      begin
+        if Supports( EditorFileProject.ProjectOptions, IOTAProjectOptionsConfigurations, Configurations ) and
+          ( Configurations.ActiveConfiguration <> nil ) then
+          ExtractStrings( [ ';' ], [ ], PChar( Configurations.ActiveConfiguration.Value[ DCCStrs.sNamespace ] ), Namespaces );
 
-          PlatformName := EditorFileProject.CurrentPlatform;
-          FrameworkType := EditorFileProject.FrameworkType;
-        end
-        else
-        begin
-          PlatformName := cWin32Platform;
-          FrameworkType := sFrameworkTypeVCL;
-        end;
-
-        // RTL
-        ExtractStrings( [ ';' ], [ ], 'System;Xml;Data;Datasnap;Web;Soap', Namespaces );
-        // Windows
-        if ( PlatformName = cWin32Platform ) or ( PlatformName = cWin64Platform ) then
-          ExtractStrings( [ ';' ], [ ], 'Winapi;System.Win;Data.Win;Datasnap.Win;Web.Win;Soap.Win;Xml.Win', Namespaces );
-        // Win32
-        if PlatformName = cWin32Platform then
-          ExtractStrings( [ ';' ], [ ], 'Bde', Namespaces );
-        // MacOS
-        if ( PlatformName = cOSX32Platform ) or {(PlatformName = cOSX64Platform) or}
-          ( PlatformName = ciOSSimulatorPlatform ) or ( PlatformName = ciOSDevicePlatform ) then
-          ExtractStrings( [ ';' ], [ ], 'System.Mac;Macapi;Posix', Namespaces );
-
-        // Framework
-        if FrameworkType = sFrameworkTypeVCL then
-          ExtractStrings( [ ';' ], [ ], 'Vcl;Vcl.Imaging;Vcl.Touch;Vcl.Samples;Vcl.Shell', Namespaces )
-        else if FrameworkType = sFrameworkTypeFMX then
-          ExtractStrings( [ ';' ], [ ], 'FMX', Namespaces )
-        else if FrameworkType = sFrameworkTypeFMI then
-          ExtractStrings( [ ';' ], [ ], 'FMI', Namespaces ); // FreePascal version used in XE2, XE3 dropped it
-
-        // remove duplicates
-        for I := Namespaces.Count - 1 downto 0 do
-          if Namespaces.IndexOf( Namespaces[ I ] ) <> I then
-            Namespaces.Delete( I );
-
-        if Namespaces.Count > 0 then
-        begin
-          FoundFileName := FindInSearchPath( ModuleName, SearchPath, Namespaces );
-          if ( FoundFileName = '' ) and ( ModuleName <> ModuleFileName ) then
-            FoundFileName := FindInSearchPath( ModuleFileName, SearchPath, Namespaces );
-        end;
-      finally
-        Namespaces.Free;
+        PlatformName := EditorFileProject.CurrentPlatform;
+        FrameworkType := EditorFileProject.FrameworkType;
+      end
+      else
+      begin
+        PlatformName := cWin32Platform;
+        FrameworkType := sFrameworkTypeVCL;
       end;
+
+      // RTL
+      ExtractStrings( [ ';' ], [ ], 'System;Xml;Data;Datasnap;Web;Soap', Namespaces );
+      // Windows
+      if ( PlatformName = cWin32Platform ) or ( PlatformName = cWin64Platform ) then
+        ExtractStrings( [ ';' ], [ ], 'Winapi;System.Win;Data.Win;Datasnap.Win;Web.Win;Soap.Win;Xml.Win', Namespaces );
+      // Win32
+      if PlatformName = cWin32Platform then
+        ExtractStrings( [ ';' ], [ ], 'Bde', Namespaces );
+      // MacOS
+      if ( PlatformName = cOSX32Platform ) or {(PlatformName = cOSX64Platform) or}
+        ( PlatformName = ciOSSimulatorPlatform ) or ( PlatformName = ciOSDevicePlatform ) then
+        ExtractStrings( [ ';' ], [ ], 'System.Mac;Macapi;Posix', Namespaces );
+
+      // Framework
+      if FrameworkType = sFrameworkTypeVCL then
+        ExtractStrings( [ ';' ], [ ], 'Vcl;Vcl.Imaging;Vcl.Touch;Vcl.Samples;Vcl.Shell', Namespaces )
+      else if FrameworkType = sFrameworkTypeFMX then
+        ExtractStrings( [ ';' ], [ ], 'FMX', Namespaces )
+      else if FrameworkType = sFrameworkTypeFMI then
+        ExtractStrings( [ ';' ], [ ], 'FMI', Namespaces ); // FreePascal version used in XE2, XE3 dropped it
+
+      // remove duplicates
+      for I := Namespaces.Count - 1 downto 0 do
+        if Namespaces.IndexOf( Namespaces[ I ] ) <> I then
+          Namespaces.Delete( I );
+
+      if Namespaces.Count > 0 then
+      begin
+        FoundFileName := FindInSearchPath( ModuleName, SearchPath, BaseDir, Namespaces );
+        if ( FoundFileName = '' ) and ( ModuleName <> ModuleFileName ) then
+          FoundFileName := FindInSearchPath( ModuleFileName, SearchPath, BaseDir, Namespaces );
+      end;
+    finally
+      Namespaces.Free;
     end;
-{$IFEND}
-    if FoundFileName <> '' then
-    begin
-      // IOTAActionServices.OpenFile needs the full file name. Otherwise it would create the backup
-      // file in the wrong folder as we change the current directory.
-      FoundFileName := ExpandFileName( FoundFileName );
-    end;
-  finally
-    if EditorFileProject <> nil then
-      SetCurrentDir( CurDir );
   end;
+{$IFEND}
 
   if FoundFileName <> '' then
     ( BorlandIDEServices as IOTAActionServices ).OpenFile( FoundFileName )

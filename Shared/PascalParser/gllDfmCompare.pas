@@ -117,6 +117,16 @@ function IsBinaryDfm( const Bytes: TBytes ): Boolean;
 /// <returns>The text, one character per byte.</returns>
 function DfmBytesToText( const Bytes: TBytes ): string;
 
+/// <summary>
+/// Reads a <c>.dfm</c> file's bytes without a UTF-8 byte order mark, which <see cref="DfmBytesToText"/> would keep
+/// as three characters before <c>object</c>, so the file would not parse and its root would have no name.
+/// </summary>
+/// <param name="FileName">The file.</param>
+/// <returns>The bytes.</returns>
+/// <exception cref="EFOpenError">The file cannot be opened ( missing, locked or not allowed ).</exception>
+/// <exception cref="EInOutError">The file cannot be read.</exception>
+function ReadDfmFile( const FileName: string ): TBytes;
+
 /// <summary>Encodes text made by <see cref="DfmBytesToText"/> back to the original bytes.</summary>
 /// <param name="Text">The text.</param>
 /// <returns>The bytes, one per character.</returns>
@@ -134,7 +144,7 @@ function RoundTripsExactly( const Bytes: TBytes; out FirstDifference: string ): 
 implementation
 
 uses
-  System.StrUtils;
+  System.StrUtils, System.IOUtils;
 
 const
   /// <summary>The <c>Explicit*</c> properties the VCL writes to remember a control's undocked bounds.</summary>
@@ -441,6 +451,13 @@ end;
 function DfmBytesToText( const Bytes: TBytes ): string;
 begin
   Result            := GLatin1.GetString( Bytes );
+end;
+
+function ReadDfmFile( const FileName: string ): TBytes;
+begin
+  Result            := TFile.ReadAllBytes( FileName );
+  if ( Length( Result ) >= 3 ) and ( Result[ 0 ] = $EF ) and ( Result[ 1 ] = $BB ) and ( Result[ 2 ] = $BF ) then
+    Delete( Result, 0, 3 );
 end;
 
 function DfmTextToBytes( const Text: string ): TBytes;

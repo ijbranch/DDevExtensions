@@ -470,6 +470,32 @@ procedure SplitPathValue( AList: TStrings; const AValue: string );
 /// <returns>The macro name without $( and ), or an empty string.</returns>
 function FirstMacroName( const APath: string ): string;
 
+/// <summary>
+/// Makes each entry of a semicolon-separated folder list absolute against BaseDir by name, never by setting the
+/// process's current directory, which every thread of the IDE shares.  Absolute entries are kept and empty ones
+/// dropped.
+/// </summary>
+/// <param name="DirList">The folders, separated by semicolons.</param>
+/// <param name="BaseDir">
+/// The folder a relative entry is taken from, and whose drive a root-relative <c>\x</c> takes; empty to take the
+/// current directory.
+/// </param>
+/// <returns>The absolute folders, separated by semicolons.</returns>
+function AbsoluteDirList( const DirList, BaseDir: string ): string;
+
+/// <summary>
+/// Looks for a file in each folder of a list, in order.  Unlike <c>FileSearch</c> it never looks in the current
+/// directory first: put that folder in the list where it belongs.
+/// </summary>
+/// <param name="FileName">
+/// The file name, which may carry a relative folder.  A rooted name is only checked, a root-relative <c>\x</c> on
+/// BaseDir's drive.
+/// </param>
+/// <param name="DirList">Absolute folders, separated by semicolons.</param>
+/// <param name="BaseDir">The folder whose drive a root-relative name takes; empty for the current drive.</param>
+/// <returns>The full name of the first match, or an empty string when there is none.</returns>
+function FindFileInDirs( const FileName, DirList, BaseDir: string ): string;
+
 implementation
 
 uses
@@ -1809,5 +1835,66 @@ begin
   end;
 end;
 
+
+/// <summary>
+/// True for a name with a drive, a UNC share or a leading separator ( <c>\</c> or <c>/</c> ).  Unlike
+/// <c>IsAbsolutePath</c>, a root-relative <c>\x</c> counts: joined to a base folder it would be wrong.
+/// </summary>
+/// <param name="Path">The name.</param>
+/// <returns>True when Path is not to be joined to a base folder.</returns>
+function IsRootedSearchName( const Path: string ): Boolean;
+begin
+  Result            := ( ExtractFileDrive( Path ) <> '' ) or Path.StartsWith( '\' ) or Path.StartsWith( '/' );
+end;
+
+/// <summary>
+/// Path made independent of the current directory: a relative name is joined to BaseDir, and a root-relative
+/// <c>\x</c> takes BaseDir's drive or UNC share, as it did when the current directory was BaseDir.
+/// </summary>
+/// <param name="Path">The name.</param>
+/// <param name="BaseDir">The folder to resolve against; empty to leave Path as it is.</param>
+/// <returns>The name, not yet expanded.</returns>
+function AnchoredPath( const Path, BaseDir: string ): string;
+begin
+  if ( BaseDir = '' ) or ( ExtractFileDrive( Path ) <> '' ) or Path.StartsWith( '\\' ) or Path.StartsWith( '//' ) then
+    Result          := Path
+  else if Path.StartsWith( '\' ) or Path.StartsWith( '/' ) then
+    Result          := ExtractFileDrive( BaseDir ) + Path
+  else
+    Result          := IncludeTrailingPathDelimiter( BaseDir ) + Path;
+end;
+
+function AbsoluteDirList( const DirList, BaseDir: string ): string;
+begin
+  Result            := '';
+  for var sDir in DirList.Split( [ ';' ] ) do
+  begin
+    if sDir = '' then
+      Continue;
+    if Result <> '' then
+      Result        := Result + ';';
+    Result          := Result + ExpandFileName( AnchoredPath( sDir, BaseDir ) );
+  end;
+end;
+
+function FindFileInDirs( const FileName, DirList, BaseDir: string ): string;
+begin
+  Result            := '';
+  if IsRootedSearchName( FileName ) then
+  begin
+    var sName       := ExpandFileName( AnchoredPath( FileName, BaseDir ) );
+    if FileExists( sName ) then
+      Result        := sName;
+    Exit;
+  end;
+  for var sDir in DirList.Split( [ ';' ] ) do
+  begin
+    if sDir = '' then
+      Continue;
+    var sCandidate  := IncludeTrailingPathDelimiter( sDir ) + FileName;
+    if FileExists( sCandidate ) then
+      Exit( ExpandFileName( sCandidate ) );
+  end;
+end;
 end.
 

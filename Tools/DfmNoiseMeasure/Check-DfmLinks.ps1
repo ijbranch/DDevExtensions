@@ -65,12 +65,13 @@ if ( $LASTEXITCODE -ne 0 ) {
 $exportLog | Select-Object -Last 1 | Write-Host
 
 # Only the .dfm files git knows ( tracked, or new and not ignored ): a build's copies beside its DCUs are ignored
-# files, and a stale copy could still declare a component deleted from the real form.
+# files, and a stale copy could still declare a component deleted from the real form.  ':(icase)' because git's
+# pathspec is case-sensitive even on Windows, and a form saved as .DFM is still a form.
 $list = Join-Path $Out 'dfm-files.txt'
 $files = [System.Collections.Generic.List[string]]::new()
 foreach ( $repo in $repos ) {
     # A failing native command does not stop pwsh: check each one, or an empty list would read as all clear.
-    $listed = & git -C $repo -c core.quotePath=false ls-files --cached --others --exclude-standard -- '*.dfm'
+    $listed = & git -C $repo -c core.quotePath=false ls-files --cached --others --exclude-standard -- ':(icase)*.dfm'
     if ( $LASTEXITCODE -ne 0 ) {
         Write-Host "git ls-files failed in $repo"
         exit 1

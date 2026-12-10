@@ -131,16 +131,6 @@ begin
   if FileExists( sDfm ) then Result := sDfm;
 end;
 
-/// <summary>Reads a <c>.dfm</c> file's bytes, without a UTF-8 byte order mark, which the parser would take as text.</summary>
-/// <param name="DfmFileName">The file.</param>
-/// <returns>The bytes.</returns>
-function ReadDfmBytes( const DfmFileName: string ): TBytes;
-begin
-  Result            := TFile.ReadAllBytes( DfmFileName );
-  if ( Length( Result ) >= 3 ) and ( Result[ 0 ] = $EF ) and ( Result[ 1 ] = $BB ) and ( Result[ 2 ] = $BF ) then
-    Delete( Result, 0, 3 );
-end;
-
 { TDfmLinkGuardPlugin }
 
 constructor TDfmLinkGuardPlugin.Create;
@@ -205,7 +195,7 @@ begin
   var sDfm          := DfmFileOf( Data.Filename );
   if sDfm = '' then Exit;
   try
-    FSnapshots.AddOrSetValue( Data, ReadDfmBytes( sDfm ) );
+    FSnapshots.AddOrSetValue( Data, ReadDfmFile( sDfm ) );
   except
     // A save notification must never raise into the IDE ( it could abort the save ); say so instead.
     on E: Exception do
@@ -228,7 +218,7 @@ begin
   FRootNames        := TDictionary<string, string>.Create( TIStringComparer.Ordinal );
   try
     try
-      var aNew      := ReadDfmBytes( sDfm );
+      var aNew      := ReadDfmFile( sDfm );
       if IsBinaryDfm( aOld ) or IsBinaryDfm( aNew ) then Exit;
       var sOld      := DfmBytesToText( aOld );
       var sNew      := DfmBytesToText( aNew );
@@ -256,7 +246,7 @@ begin
   if FRootNames.TryGetValue( DfmFileName, Result ) then Exit;
   Result            := '';
   try
-    var aBytes      := ReadDfmBytes( DfmFileName );
+    var aBytes      := ReadDfmFile( DfmFileName );
     if not IsBinaryDfm( aBytes ) then Result := DfmRootName( DfmBytesToText( aBytes ) );
   except
     // One unreadable file ( locked by a scanner or a sync tool, or gone ) must not abort the whole check:
@@ -298,7 +288,7 @@ begin
       var sDfm      := DfmFileOf( intfInfo.FileName );
       if ( sDfm = '' ) or not SameText( CachedRootName( sDfm ), ModuleName ) then Continue;
       try
-        var aBytes  := ReadDfmBytes( sDfm );
+        var aBytes  := ReadDfmFile( sDfm );
         if DfmDeclaresComponent( DfmBytesToText( aBytes ), ComponentName ) then Exit( True );
       except
         on EInOutError do ;

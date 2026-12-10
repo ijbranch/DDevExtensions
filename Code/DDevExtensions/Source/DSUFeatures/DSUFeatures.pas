@@ -11,7 +11,7 @@ unit DSUFeatures;
 /// <summary>
 /// Implements the core "DSU" (Delphi Speed Up) IDE-feature hooks: the Ctrl+Close-and-kill
 /// behaviour for the IDE main form, the package-cache disable patch, the package loading
-/// progress cursor, the TMethodProperty "(nil)" override and the legacy KillAllDexplore
+/// progress cursor and the legacy KillAllDexplore
 /// helper used on Delphi 2007-XE6 to terminate the DExplorer help viewer.
 /// </summary>
 
@@ -36,7 +36,7 @@ implementation
 
 uses
   Winapi.Windows, Winapi.Messages, System.SysUtils, System.Classes, System.Contnrs, Hooking, Vcl.Controls, Vcl.Forms, Vcl.Dialogs,
-  IDEHooks, ToolsAPI, IDEUtils, AppConsts, ImportHooking, Winapi.PsAPI, DesignEditors, System.TypInfo, FeatureSwitches;
+  IDEHooks, ToolsAPI, IDEUtils, AppConsts, ImportHooking, Winapi.PsAPI, FeatureSwitches;
 
 {-----------------------------------------------------------------------------}
 { Close all and Kill IDE                                                      }
@@ -113,94 +113,6 @@ begin
   end
   else
     OrgTCustomFormClose( Self );
-end;
-
-{------------------------------------------------------------------------------------}
-{ Property Editor for Methods show "(nil)" if explicitly set to nil in derived class }
-{------------------------------------------------------------------------------------}
-type
-  TMethodPropertyEx = class( TMethodProperty )
-  public
-    function GetValue: string; override;
-  end;
-
-  //  IUpdateManager = interface
-  //    ['{7ED7BF35-E349-11D3-AB4A-00C04FB17A72}']
-  //    function CanRevert(Instance: TPersistent; PropInfo: PPropInfo): Boolean;
-  //    function GetComponent: TComponent;
-  //    function GetAncestor: TComponent;
-  //    function GetHasDescendents: Boolean;
-  //    function GetIsDescendent: Boolean;
-  //    procedure Modified;
-  //    function NameExists(const Name: string): Boolean;
-  //    procedure Notification(Component: TPersistent; Operation: TOperation);
-  //    procedure RenameComponent(const CurrentName, NewName: string);
-  //    procedure RenameDescendents(const CurrentName, NewName: string);
-  //    procedure Revert(Instance: TPersistent; PropInfo: PPropInfo);
-  //    procedure Update;
-  //    property Component: TComponent read GetComponent;
-  //    property Ancestor: TComponent read GetAncestor;
-  //    property HasDescendents: Boolean read GetHasDescendents;
-  //    property IsDescendent: Boolean read GetIsDescendent;
-  //  end;
-  //
-  //  IInternalRoot = interface(IRoot)
-  //    ['{7ED7BF2C-E349-11D3-AB4A-00C04FB17A72}']
-  //    function CanRevert(Instance: TPersistent; PropInfo: PPropInfo): Boolean;
-  //    procedure CancelModes;
-  //    procedure CopySelectionToStream(S: TMemoryStream;
-  //      UnitDependencies: TStrings);
-  //    procedure DesignerHide;
-  //    procedure DesignerShow;
-  //    procedure Edit(const Component: TComponent);
-  //    function GetCustomModuleClass: TCustomModuleClass;
-  //    function GetRootBaseClass: string;
-  //    function GetRootClass: TClass;
-  //    function GetCustomModule: ICustomModule;
-  //    function GetComponentDesigner: IInternalComponentDesigner;
-  //    function GetUpdateManager: IUpdateManager;
-  //    {...}
-  //  end;
-
-function TMethodPropertyEx.GetValue: string;
-var
-  M                 : TMethod;
-  Ancestor          : TComponent;
-  AncestorPropInfo  : PPropInfo;
-  Comp              : TPersistent;
-begin
-  M                 := GetMethodValue;
-  Result            := Designer.GetMethodName( M );
-  Comp              := GetComponent( 0 );
-  if ( Result = '' ) {(M.Code = nil) and (M.Data = nil)} and ( Comp is TComponent ) and ( TComponent( Comp ).Name <> '' ) then
-  begin
-    Ancestor        := nil;
-    if Designer.AncestorDesigner <> nil then
-      Ancestor      := Designer.AncestorDesigner.GetComponent( TComponent( Comp ).Name );
-    if Ancestor = nil then
-    begin
-      // In a Frame?
-//      Self.GetComponent()
-
-// Idea: Aren't modified items painted with a "bold" font? See this code.
-
-    end;
-
-    if Ancestor <> nil then
-    begin
-      AncestorPropInfo := System.TypInfo.GetPropInfo( Ancestor, UTF8ToString( Self.GetPropInfo.Name ), [ tkMethod ] );
-      if AncestorPropInfo <> nil then
-      begin
-        if System.TypInfo.GetMethodProp( Ancestor, AncestorPropInfo ).Code <> nil then
-          Result    := '(nil)';
-      end;
-    end;
-  end;
-end;
-
-function TMethodProperty_NewInstance( AClass: TClass ): TObject;
-begin
-  Result            := TMethodPropertyEx.NewInstance;
 end;
 
 {-----------------------------------------------------------------------------}
@@ -343,11 +255,9 @@ begin
       OutputDebugString( PChar( Format( 'DDevExtensions: could not hook %s''s import of LoadPackage from %s (error %d)',
             [ coreide_bpl, rtl_bpl, GetLastError ] ) ) );
 
-    //ReplaceVmtField(TMethodProperty, @TMethodProperty.NewInstance, @TMethodProperty_NewInstance);
   end
   else
   begin
-    //ReplaceVmtField(TMethodProperty, @TMethodProperty_NewInstance, @TMethodProperty.NewInstance);
     if TCustomFormCloseHooked then
       RestoreOrgCall( @TCustomForm.Close, @OrgTCustomFormClose );
     TCustomFormCloseHooked := False;

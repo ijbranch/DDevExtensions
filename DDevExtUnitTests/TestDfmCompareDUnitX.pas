@@ -9,7 +9,7 @@
 interface
 
 uses
-  DUnitX.TestFramework, System.SysUtils, gllDfmCompare;
+  DUnitX.TestFramework, System.SysUtils, System.IOUtils, gllDfmCompare;
 
 type
   /// <summary>Tests of <c>CompareDfmText</c>, <c>ClassifyChange</c> and <c>RoundTripsExactly</c>.</summary>
@@ -49,6 +49,13 @@ type
     /// </summary>
     [ Test ]
     procedure TestRoundTripIsByteExact;
+    /// <summary>
+    /// Proves <c>ReadDfmFile</c> drops a UTF-8 byte order mark and leaves a file without one byte for byte, so a
+    /// form saved with a mark still parses to its root in the noise tool as in the DFM Link Guard ( review
+    /// 2026-12-10, Low #21 ).
+    /// </summary>
+    [ Test ]
+    procedure TestReadDfmFileDropsByteOrderMark;
   end;
 
 implementation
@@ -193,6 +200,23 @@ begin
   Assert.AreNotEqual( '', sDifference, 'the difference is described' );
 
   Assert.IsTrue( IsBinaryDfm( TBytes.Create( Ord( 'T' ), Ord( 'P' ), Ord( 'F' ), Ord( '0' ), 0 ) ), 'TPF0 is binary' );
+end;
+
+procedure TTestDfmCompare.TestReadDfmFileDropsByteOrderMark;
+begin
+  var aText         := TEncoding.ASCII.GetBytes( 'object Form1: TForm1'#13#10'end'#13#10 );
+  var sFile         := TPath.Combine( TPath.GetTempPath, 'DDevExtBom' + TGUID.NewGuid.ToString + '.dfm' );
+  try
+    TFile.WriteAllBytes( sFile, [ $EF, $BB, $BF ] + aText );
+    var aRead       := ReadDfmFile( sFile );
+    Assert.AreEqual( Length( aText ), Length( aRead ), 'the byte order mark was kept' );
+    Assert.AreEqual( Ord( 'o' ), Integer( aRead[ 0 ] ) );
+
+    TFile.WriteAllBytes( sFile, aText );
+    Assert.AreEqual( Length( aText ), Length( ReadDfmFile( sFile ) ), 'a file without a mark lost bytes' );
+  finally
+    TFile.Delete( sFile );
+  end;
 end;
 
 initialization

@@ -4,6 +4,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [In-Service]
 
+### Fixed
+
+- (2026-12-11) **A form saved with a UTF-8 byte order mark, and a missing file in `compare` (1.1.1)** — `DfmNoiseMeasure.dpr`, `DfmNoiseMeasure.dproj`, `Check-DfmLinks.ps1`, `Help.md`, `..\..\Shared\PascalParser\gllDfmCompare.pas`.  Every read took the mark as three characters before `object`, so such a form did not parse and its root had no name; reads now go through `ReadDfmFile`, the DFM Link Guard's reader moved to `gllDfmCompare`.  `compare` stopped the whole run with exit code 2 on a pair whose file was missing; it now fails that pair and goes on, as `links` does.  `Check-DfmLinks.ps1` listed only lower-case `.dfm` names (git's pathspec is case-sensitive even on Windows): it uses `:(icase)*.dfm`.  The usage text and `Help.md` say exit code 2 also means a run stopped on an error (review 2026-12-10, Low #20, #21).
+
 ### Changed
 
 - (2026-11-28) **`Help.md` names two limits of `links`, from the scan of all 132 git repositories with forms on D: and E:** — `Help.md`.  A DBiWorkflow application checked on its own reports its links to `DBiCommonFiles` as `MODULE NOT FOUND` ( check the repositories used together, as the default does ), and a value that only looks like `Module.Component` ( gllIndy10's `NoCategoryComponent.Owner` ) is reported too.  The scan's one real find: upstream SynEdit's EditApp demo had lost seven popup-menu actions, fixed in gllSynEdit and sent upstream.

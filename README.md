@@ -18,7 +18,7 @@ This version has been extensively re-worked for Delphi 10.2 and up.  Any identif
 
 **Version history, newest first.** The authoritative per-release detail is in `CHANGELOG.md`; this is the narrative summary.
 
-Version 3.26.35 fixes the Reload Files diff (forms shown as text, no double handle close, waits released on unload) and DFM/PAS Consistency false results (qualified types, list controls, `= <` in a string).
+Version 3.26.36 fixes Structure View Search ranking, Open File At Cursor no longer changing the IDE's current directory, and removes the inert Kill dexplore.exe option; 3.26.35 fixed the Reload Files diff and DFM/PAS Consistency false results.
 
 Version 3.26.34 makes the Uses Clause Manager, Decirculariser and TODO Aggregator honour their Enabled option and close safely mid-scan, lets the exports-database build be cancelled, lists custom TODO tags in the category filter and opens a tag at its own line, and fixes CSV escaping in two exports.
 

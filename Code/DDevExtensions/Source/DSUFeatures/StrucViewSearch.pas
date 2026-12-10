@@ -264,7 +264,8 @@ begin
     if Index mod 2 = 0 then
     begin
       C             := ColorToRGB( Lbx.Color );
-      Canvas.Brush.Color := RGB( GetRValue( C ) - 10, GetGValue( C ) - 10, GetBValue( C ) - 10 );
+      { Clamped: a channel below 10 would wrap round to a near-white shade on a dark theme. }
+      Canvas.Brush.Color := RGB( Max( GetRValue( C ) - 10, 0 ), Max( GetGValue( C ) - 10, 0 ), Max( GetBValue( C ) - 10, 0 ) );
     end
     else
       Canvas.Brush.Color := Lbx.Color;
@@ -519,7 +520,9 @@ var
                   FilterStr := TrimRight( Copy( FilterStr, 1, I - 1 ) );
               end;
               I     := Pos( Filter, AnsiLowerCase( Caption ) );
-              if I <> 0 then
+              { A match in the type after the colon still lists the item, but only a match in the name ranks it, so a
+                type match is never preselected over a name that matches. }
+              if ( I <> 0 ) and ( Pos( Filter, FilterStr ) <> 0 ) then
               begin
                 LenDiff := Length( FilterStr ) - Length( Filter );
                 if LenDiff < MinLenDiff then

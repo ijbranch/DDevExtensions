@@ -44,7 +44,8 @@ DfmNoiseMeasure links <root> [<pairs.tsv>] [--out <folder>] [--files <list.txt>]
   - `--out` writes `links-today.csv` and `links-history.csv`; `--files` checks only the listed `.dfm` files ( one full
     path per line ) instead of every one under the root.
 
-Exit code: 0 done, 1 bad command line or nothing to check, 2 a file failed to round-trip or to parse, 3 ( `links` ) a link without a target
+Exit code: 0 done, 1 bad command line or nothing to check, 2 a file failed to round-trip or to parse, a pair's file was missing, or the
+run stopped on an error ( printed ), 3 ( `links` ) a link without a target
 or a loss still lost.  A past save that cannot be read is listed but does not set the exit code: history cannot change.
 
 ## Checking links: `Check-DfmLinks.ps1`

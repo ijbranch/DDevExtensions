@@ -1946,7 +1946,7 @@ The close itself is the IDE's own: since 3.26.25 the hook calls the IDE's `TCust
 
 ### Kill dexplore.exe on IDE Exit
 
-**Purpose:** Terminates Document Explorer processes when closing the IDE.
+**Purpose:** Terminates Document Explorer processes when closing the IDE.  Delphi 2007 to XE7 only: XE8 replaced the Document Explorer, so since 3.26.36 the option is not shown on later IDEs.
 
 **Default:** ON
 
@@ -2393,6 +2393,7 @@ When enabled, the TextHeight property is read from existing DFM files but never 
 - Supports XE2+ unit namespaces (e.g., `System.SysUtils`)
 - Searches across all projects in the project group
 - Falls back to standard file dialog if not found
+- Relative search-path entries are taken from the project's folder by name; since 3.26.36 the IDE's current directory is neither changed nor searched first
 
 ---
 
@@ -2428,7 +2429,7 @@ When enabled, the TextHeight property is read from existing DFM files but never 
 
 1. Assign a hotkey in Options (e.g., Ctrl+Shift+S)
 2. With Structure View visible, press the hotkey
-3. Type to filter the structure tree
+3. Type to filter the structure tree ( the filter matches a name or its type; an item whose name matches is the one preselected )
 4. Press Enter to navigate to the selected item
 
 ---
