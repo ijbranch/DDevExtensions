@@ -65,6 +65,15 @@ type
     /// <summary>Proves a reference inside an include file, scanned on behalf of its unit, marks a unit-local routine as used.</summary>
     [ Test ]
     procedure TestReferenceInIncludeFileCounts;
+    /// <summary>
+    /// Proves an include file is found through the search directories when it is not beside the
+    /// unit ( a shared <c>jedi.inc</c> ), that a copy beside the unit wins, and that a name found
+    /// nowhere resolves to nothing.  It used to be looked for only beside the unit, and every miss
+    /// cut the whole report down to private and unit-local symbols.  <c>{$I *.inc}</c> names the
+    /// unit's own include file.
+    /// </summary>
+    [ Test ]
+    procedure TestIncludeFileResolvedThroughSearchDirs;
     /// <summary>Proves that, when some units could not be read, only private and unit-local symbols are reported.</summary>
     [ Test ]
     procedure TestLocalOnlyReportWhenUnitsSkipped;
@@ -91,7 +100,7 @@ type
 implementation
 
 uses
-  System.SysUtils, System.Classes, System.Generics.Collections, DeadCodeCore;
+  System.SysUtils, System.Classes, System.Generics.Collections, System.IOUtils, DeadCodeCore;
 
 /// <summary>Runs both passes over the given units and returns the reported element names, comma-separated.</summary>
 /// <param name="AUnits">File name and source pairs: name0, source0, name1, source1, ...</param>
@@ -365,6 +374,43 @@ begin
     Assert.AreEqual<Integer>( 0, Length( oAnalyzer.GetDeadCode ), 'the include calls the unit-local routine' );
   finally
     oAnalyzer.Free;
+  end;
+end;
+
+procedure TTestDeadCodeCore.TestIncludeFileResolvedThroughSearchDirs;
+begin
+  var sRoot         := TPath.Combine( TPath.GetTempPath, 'DDevExtIncTest' + TGUID.NewGuid.ToString );
+  var sUnitDir      := TPath.Combine( sRoot, 'src' );
+  var sIncDir       := TPath.Combine( sRoot, 'inc' );
+  try
+    TDirectory.CreateDirectory( sUnitDir );
+    TDirectory.CreateDirectory( sIncDir );
+    TFile.WriteAllText( TPath.Combine( sIncDir, 'jedi.inc' ), '{$DEFINE X}' );
+    TFile.WriteAllText( TPath.Combine( sIncDir, 'both.inc' ), '{$DEFINE Y}' );
+    TFile.WriteAllText( TPath.Combine( sUnitDir, 'both.inc' ), '{$DEFINE Z}' );
+    var sUnit       := TPath.Combine( sUnitDir, 'U.pas' );
+
+    Assert.AreEqual( TPath.Combine( sIncDir, 'jedi.inc' ), ResolveIncludeFile( 'jedi.inc', sUnit, [ sUnitDir, sIncDir ] ),
+      'found on the search path' );
+    Assert.AreEqual( TPath.Combine( sUnitDir, 'both.inc' ), ResolveIncludeFile( 'both.inc', sUnit, [ sIncDir ] ),
+      'the copy beside the unit wins' );
+    Assert.AreEqual( '', ResolveIncludeFile( 'jedi.inc', sUnit, [] ), 'not beside the unit and no search path' );
+    Assert.AreEqual( '', ResolveIncludeFile( 'missing.inc', sUnit, [ sIncDir ] ), 'found nowhere' );
+
+    // {$I *.inc} names the including unit's own .inc
+    TFile.WriteAllText( TPath.Combine( sIncDir, 'U.inc' ), '{$DEFINE W}' );
+    Assert.AreEqual( TPath.Combine( sIncDir, 'U.inc' ), ResolveIncludeFile( '*.inc', sUnit, [ sIncDir ] ),
+      'the * is the unit''s own name' );
+
+    // A name with no extension is a .pas file, as the compiler reads it ( F1026 'foo.pas' otherwise ).
+    TFile.WriteAllText( TPath.Combine( sIncDir, 'Shared.pas' ), 'const C = 1;' );
+    Assert.AreEqual( TPath.Combine( sIncDir, 'Shared.pas' ), ResolveIncludeFile( 'Shared', sUnit, [ sIncDir ] ),
+      'no extension means .pas' );
+    TFile.WriteAllText( TPath.Combine( sIncDir, 'U.pas' ), 'const D = 1;' );
+    Assert.AreEqual( TPath.Combine( sIncDir, 'U.pas' ), ResolveIncludeFile( '*', TPath.Combine( sIncDir, 'U.inc' ), [] ),
+      '{$I *} is the including file''s name with .pas' );
+  finally
+    TDirectory.Delete( sRoot, True );
   end;
 end;
 

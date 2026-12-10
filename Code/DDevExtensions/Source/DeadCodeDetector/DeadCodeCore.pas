@@ -168,6 +168,21 @@ type
 /// <returns>The names as written, without quotes, in source order.</returns>
 function ExtractIncludeFileNames( const Content: UTF8String ): TArray<string>;
 
+/// <summary>
+/// Finds the file an <c>{$I name}</c> refers to, in the order the compiler looks: the name itself
+/// when it is absolute, then beside the including file, then each search directory in turn.  A
+/// leading <c>*</c> stands for the including file's own name, as the compiler reads it
+/// ( <c>{$I *.inc}</c> in <c>Foo.pas</c> is <c>Foo.inc</c> ), and a name with no extension is a
+/// <c>.pas</c> file.  A <c>*</c> after a folder ( <c>sub\*.inc</c> ) is not expanded: the compiler
+/// does not find such a file either.
+/// </summary>
+/// <param name="IncludeName">The name as written in the directive, without quotes.</param>
+/// <param name="IncludingFile">Absolute path of the unit ( or include file ) that includes it.</param>
+/// <param name="SearchDirs">Absolute directories to try after the including file's own folder: the
+/// project's folder, its search path and the IDE library path.</param>
+/// <returns>The absolute path of the first existing file, or an empty string when none exists.</returns>
+function ResolveIncludeFile( const IncludeName, IncludingFile: string; const SearchDirs: TArray<string> ): string;
+
 implementation
 
 uses
@@ -263,6 +278,41 @@ begin
     end;
   finally
     oLexer.Free;
+  end;
+end;
+
+function ResolveIncludeFile( const IncludeName, IncludingFile: string; const SearchDirs: TArray<string> ): string;
+begin
+  Result            := '';
+  if IncludeName = '' then
+    Exit;
+
+  if IncludeName.StartsWith( '*' ) then
+    Exit( ResolveIncludeFile( ChangeFileExt( ExtractFileName( IncludingFile ), '' ) + IncludeName.Substring( 1 ),
+      IncludingFile, SearchDirs ) );
+
+  // No extension: the compiler reads a .pas file ( {$I foo} with only foo on disk is F1026 'foo.pas' ).
+  if ExtractFileExt( IncludeName ) = '' then
+    Exit( ResolveIncludeFile( IncludeName + '.pas', IncludingFile, SearchDirs ) );
+
+  if ExtractFileDrive( IncludeName ) <> '' then
+  begin
+    if FileExists( IncludeName ) then
+      Result        := IncludeName;
+    Exit;
+  end;
+
+  var sCandidate    := ExpandFileName( IncludeTrailingPathDelimiter( ExtractFilePath( IncludingFile ) ) + IncludeName );
+  if FileExists( sCandidate ) then
+    Exit( sCandidate );
+
+  for var sDir in SearchDirs do
+  begin
+    if Trim( sDir ) = '' then
+      Continue;
+    sCandidate      := ExpandFileName( IncludeTrailingPathDelimiter( Trim( sDir ) ) + IncludeName );
+    if FileExists( sCandidate ) then
+      Exit( sCandidate );
   end;
 end;
 

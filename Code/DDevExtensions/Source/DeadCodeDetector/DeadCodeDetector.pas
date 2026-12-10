@@ -110,8 +110,37 @@ var
 implementation
 
 uses
-  Vcl.Forms, Vcl.Controls, Vcl.Dialogs, ToolsAPIHelpers, AppConsts,
+  Vcl.Forms, Vcl.Controls, Vcl.Dialogs, ToolsAPIHelpers, AppConsts, IDEUtils,
   FrmDeadCodeDetector, FrmeOptionPageDeadCode;
+
+/// <summary>
+/// Returns the folders an include file is looked for in after its unit's own: the project's folder,
+/// the project's search path and the IDE library path for its platform, macros expanded and each
+/// relative entry made absolute against the project's folder.
+/// </summary>
+/// <param name="Project">The project being analysed.</param>
+/// <returns>Absolute folders, in search order, without duplicates.</returns>
+function ProjectIncludeDirs( const Project: IOTAProject ): TArray<string>;
+begin
+  Result            := nil;
+  var sProjectDir   := ExtractFileDir( Project.FileName );
+  var oDirs         := TStringList.Create;
+  try
+    var sPaths      := sProjectDir;
+    if Project.ProjectOptions <> nil then
+      sPaths        := sPaths + ';' + VarToStr( Project.ProjectOptions.Values[ 'UnitDir' ] );
+    sPaths          := sPaths + ';' + GetProjectEnvOptionPaths( Project, 'LibraryPath' );
+    SplitPaths( oDirs, ExpandDirMacros( sPaths, Project ), True );
+
+    for var sDir in oDirs do
+      if ExtractFileDrive( sDir ) <> '' then
+        Result      := Result + [ sDir ]
+      else
+        Result      := Result + [ ExpandFileName( IncludeTrailingPathDelimiter( sProjectDir ) + sDir ) ];
+  finally
+    oDirs.Free;
+  end;
+end;
 
 function AnalyzeProject( Analyzer: TDeadCodeAnalyzer; const Project: IOTAProject; OnProgress: TSourceScanProgressEvent;
   out DeadCode: TArray<TDeadCodeItem>; out SkippedFiles: Integer ): Boolean;
@@ -149,7 +178,10 @@ begin
       end;
     end;
 
-    // Pass 2: scan every unit for references, with the files it includes
+    // Pass 2: scan every unit for references, with the files it includes.  An include not beside
+    // its unit is looked for as the compiler would: the project's folder, its search path, then
+    // the IDE library path for the project's platform ( a shared jedi.inc lives there ).
+    var aIncludeDirs := ProjectIncludeDirs( Project );
     for var oPair in oContents do
     begin
       if ScanShouldStop( OnProgress, 'Scanning: ' + ExtractFileName( oPair.Key ) ) then
@@ -159,12 +191,10 @@ begin
 
       for var sInclude in ExtractIncludeFileNames( oPair.Value ) do
       begin
-        var sIncludeFile := sInclude;
-        if ExtractFileDrive( sIncludeFile ) = '' then
-          sIncludeFile := ExpandFileName( IncludeTrailingPathDelimiter( ExtractFilePath( oPair.Key ) ) + sIncludeFile );
+        var sIncludeFile := ResolveIncludeFile( sInclude, oPair.Key, aIncludeDirs );
         try
-          if not FileExists( sIncludeFile ) then
-            Inc( SkippedFiles ) // its references are unknown
+          if sIncludeFile = '' then
+            Inc( SkippedFiles ) // found nowhere: its references are unknown
           else
             Analyzer.ScanForReferences( sIncludeFile, ReadModuleSource( sIncludeFile ), oPair.Key );
         except

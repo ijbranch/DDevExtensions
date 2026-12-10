@@ -18,6 +18,8 @@ This version has been extensively re-worked for Delphi 10.2 and up.  Any identif
 
 **Version history, newest first.** The authoritative per-release detail is in `CHANGELOG.md`; this is the narrative summary.
 
+Version 3.26.26 fixes the Code Quality Analyser and the Code Style Checker against their most common false findings: a `raise` blamed on an earlier assignment, fields and `Result` reported as unprotected creations, prose comments reported as code, one-line `if`s adding up to "deep nesting", properties reported as fields, `string` fields never checked, and every correctly scoped unit name reported.  LongMethod now fires in a unit that declares a class, and the Dead Code Detector finds an include file through the search path instead of cutting its report down to private symbols.  Details: `CHANGELOG.md`.
+
 Version 3.26.25 makes the 32-bit IDE's Ctrl+close kill call the IDE's own `TCustomForm.Close` instead of a copy of it ( Help.md now warns that the kill skips saving the desktop and options ), makes `DDevExtensions.DisabledFeatures=DSUFeatures` stop the package-cache patch too ( and log a routine it cannot find ), and makes DFM Link Guard look up its Messages tab on every warning, so closing the tab no longer loses the next one.  Details: `CHANGELOG.md`.
 
 Version 3.26.24 makes **Set Versioninfo** store a project icon relative to the project folder ( it used the folder above ), and makes CompileInterceptor ( 1.5.2 ) rewind a unit before its fallback read after a failed plug-in, refuse to patch a compiler table whose slots are not code, and report an unsupported IDE outside `DllMain`.
@@ -362,11 +364,13 @@ DDevExtensions/
 │       │
 │       ├── CodeQualityAnalyzer/   # Code Quality Analyser
 │       │   ├── CodeQualityAnalyzer.pas
+│       │   ├── CodeQualityCore.pas   # RTL-only analysis core (tested)
 │       │   ├── FrmCodeQualityAnalyzer.pas/.dfm
 │       │   └── FrmeOptionPageCodeQuality.pas/.dfm
 │       │
 │       ├── CodeStyleChecker/      # Naming convention checker
 │       │   ├── CodeStyleChecker.pas
+│       │   ├── CodeStyleCore.pas     # RTL-only checks core (tested)
 │       │   ├── FrmCodeStyleChecker.pas/.dfm
 │       │   ├── FrmTypePrefixEditor.pas/.dfm  # Variable type prefix rule editor
 │       │   └── FrmeOptionPageCodeStyle.pas/.dfm

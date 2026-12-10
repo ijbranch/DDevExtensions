@@ -22,7 +22,7 @@ interface
 uses
   Winapi.Windows, Winapi.Messages, System.SysUtils, System.Classes, Vcl.Graphics, Vcl.Controls, Vcl.Forms,
   Vcl.Dialogs, Vcl.StdCtrls, Vcl.ComCtrls, Vcl.ExtCtrls, Vcl.Menus, Vcl.Buttons, System.Generics.Collections,
-  FrmBase, CodeQualityAnalyzer, ToolsAPI;
+  FrmBase, CodeQualityAnalyzer, CodeQualityCore, ToolsAPI;
 
 type
   /// <summary>Singleton results form for the Code Quality Analyser.</summary>

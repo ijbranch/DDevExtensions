@@ -1,6 +1,6 @@
 # DDevExtensions Help Guide
 
-Version 3.26.25 | Comprehensive Feature Reference
+Version 3.26.26 | Comprehensive Feature Reference
 
 ---
 
@@ -698,6 +698,8 @@ The listing would then show:
 No conflict note - the correct rule matched.
 
 **Note:** Simple types like `Boolean`, `Integer`, `Double`, `String`, `Currency` etc. never conflict because none is a prefix of another. Conflicts only occur with class-type rules where one pattern starts with another (e.g., `TList` and `TStringList`).
+
+**Lowercase prefixes are matched exactly** ( since 3.26.26 ): with `Integer=i`, `iCount` passes and `Item` does not ( it used to, because the comparison ignored case ).  An uppercase prefix ( `F`, `T` ) still accepts either case.  Fields and variables typed `string` are checked too ( since 3.26.26; they were skipped ).
 
 #### Unit Scope Names Rule (New in 3.6.0)
 
