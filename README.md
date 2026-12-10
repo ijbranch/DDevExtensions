@@ -18,6 +18,8 @@ This version has been extensively re-worked for Delphi 10.2 and up.  Any identif
 
 **Version history, newest first.** The authoritative per-release detail is in `CHANGELOG.md`; this is the narrative summary.
 
+Version 3.26.22 fixes three features that failed in the 64-bit IDE ( the File Selector and Use Unit, Set Versioninfo on a project with an icon, and Ctrl+Alt+PgUp ), makes **Set Versioninfo** keep each build configuration's own values ( an Apply writes only its field, Increment adds to each configuration's own numbers ), opens the **IDE Path Sorter** in the stored order, and fixes the Start Parameters file format ( a misspelt attribute ) and Save As.  `Tools/CheckIdeImports` checks, after a RAD Studio update, that both DLLs still find every IDE function they import.  Details: `CHANGELOG.md`.
+
 Version 3.26.18 adds the **DFM Link Guard**.  After every save of a form or data module it compares the `.dfm` with the file before the save, and when the save removed a link to a component of another module ( `DataSource = dmMain.dsCustomers` ) while that module was not loaded and the component still exists, it writes a warning on a "DFM Link Guard" tab of the Messages pane.  The IDE drops such links silently when it saves a form while the other module is not loaded; measured over 3,179 DBiWorkflow DFM commits, 19 links were lost that way and restored by hand later, one form's 11 bindings after a year ( `Tools/DfmNoiseMeasure/Findings-2026-11-28.md` ).  It only warns: it never changes a file.  On by default; Options > DDevExtensions > DFM Link Guard.
 
 Version 3.25.17 rewords the Parallel Build All progress window's title: "up to 8 at a time", since dependencies can hold the number below the limit, and "all 3 projects being processed" for a group no larger than the limit.
@@ -587,6 +589,7 @@ DDevExtensions/
 │       └── SimpleXmlIntf.pas
 │
 └── Tools/                         # Additional tools
+    ├── CheckIdeImports/           # Check-IdeImports.py, run by hand after every RAD Studio update: does each Bin DLL's IDE package import still exist?
     ├── DfmNoiseMeasure/           # Console tool, run by hand: measures the IDE noise in saved .dfm files and checks the links between modules (Check-DfmLinks.ps1; Help.md, Findings-*.md)
     └── LinkMapFile/
         └── ReadMe.md
@@ -741,7 +744,7 @@ Access via Tools → "Build Statistics..." when enabled. Can also auto-show afte
 Highlights and expands the project node in Project Manager that contains the currently active editor file. Makes it easier to locate files in large project groups.
 
 **Set Project Versioninfo dialog**
-Provides a dialog to set version information across multiple projects in a project group simultaneously. Useful for coordinating version numbers across related projects.  Each version part accepts 0 to 65535, and the final values, resets and increments included, are checked before anything is written.
+Provides a dialog to set version information across multiple projects in a project group simultaneously. Useful for coordinating version numbers across related projects.  Each version part accepts 0 to 65535, and the final values, resets and increments included, are checked before anything is written.  Each Apply writes only its own field, to every build configuration ( every platform, or the active one ) whose value differs; the others keep their own values.  Increment adds to each configuration's own numbers, so a Release build number goes up from Release's value, not the active configuration's.
 
 **Project Start Parameters** (default: off)
 Allows you to define and manage multiple sets of command-line parameters for running your application. Quickly switch between different debug configurations.
