@@ -413,8 +413,14 @@ begin
       // not raise out of a combo-box change on every selection: report it once.
       try
         Reload;
-        FActiveParams.LocalParameters.ActiveParamName := ActiveParamName;
-        FActiveParams.Save;
+        // The list was built before this reload: a parameter renamed or removed in the .params file since then
+        // is gone, and saving its name would clear the selection ( and delete a .params.local holding nothing
+        // else ).  Keep the previous selection; UpdateStartParameters below shows the list as it is now.
+        if ( ActiveParamName = '' ) or ( FActiveParams.Parameters.FindParam( ActiveParamName ) <> nil ) then
+        begin
+          FActiveParams.LocalParameters.ActiveParamName := ActiveParamName;
+          FActiveParams.Save;
+        end;
       except
         on E: Exception do
           MessageDlg( 'The start-parameter selection could not be saved:' + #13#10#13#10 + E.Message, mtWarning,
@@ -666,7 +672,11 @@ begin
     Exit;
 
 {$IF CompilerVersion >= 33.0} // 10.3 Rio+
-  cbPlatforms       := Owner.FindComponent( 'cbPlatforms' ) as TCustomComboBox;
+  // The control is created without an owner, and the IDE inserts it into its main form only later: while a
+  // project opens at start-up Owner is still nil ( an access violation that aborted the project load ).
+  cbPlatforms       := nil;
+  if Owner <> nil then
+    cbPlatforms     := Owner.FindComponent( 'cbPlatforms' ) as TCustomComboBox;
   if cbPlatforms <> nil then
   begin
     Font.Assign( TComboBox( cbPlatforms ).Font );
@@ -729,7 +739,9 @@ begin
     OnDrawItem( Self, Index, Rect, State )
   else
   begin
-    cbPlatforms     := Owner.FindComponent( 'cbPlatforms' ) as TCustomComboBox;
+    cbPlatforms     := nil;
+    if Owner <> nil then // see UpdateStartParameters
+      cbPlatforms   := Owner.FindComponent( 'cbPlatforms' ) as TCustomComboBox;
     if cbPlatforms <> nil then
     begin
       Font.Assign( TComboBox( cbPlatforms ).Font );
