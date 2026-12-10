@@ -114,6 +114,13 @@ type
     /// time is an external one.
     /// </summary>
     FRecentSaves: TDictionary<string, TIdeSavedFile>;
+    /// <summary>
+    /// Files written from outside straight after the IDE saved them: their reload is forced, because the
+    /// IDE's own record of the file time already covers that write and an unforced refresh skips it.  Every
+    /// other change is refreshed unforced, so a notification for a file that did not change ( a touch, an
+    /// antivirus scan ) reloads nothing and keeps the editor's undo history.
+    /// </summary>
+    FForcedReloads: TDictionary<string, Boolean>;
 
     /// <summary>Re-parses MonitoredExtensions into FExtensionSet.</summary>
     procedure RebuildExtensionSet;
@@ -310,6 +317,7 @@ begin
     TIStringComparer.Ordinal );
   FWatchedDirs      := TDictionary<string, Integer>.Create( TIStringComparer.Ordinal );
   FRecentSaves      := TDictionary<string, TIdeSavedFile>.Create( TIStringComparer.Ordinal );
+  FForcedReloads    := TDictionary<string, Boolean>.Create( TIStringComparer.Ordinal );
 
   FFileWatcher      := TFileWatcher.Create;
   FFileWatcher.OnFileChanged := HandleFileChanged;
@@ -365,6 +373,7 @@ begin
   FWatchedProjects.Free;
   FWatchedDirs.Free;
   FRecentSaves.Free;
+  FForcedReloads.Free;
 
   inherited Destroy;
 
@@ -558,6 +567,7 @@ begin
     // switched off means no refresh at all.
     FDebounceTimer.Enabled := False;
     FPendingReloads.Clear;
+    FForcedReloads.Clear;
     Shell_NotifyIcon( NIM_DELETE, @FNotifyIconData );
   end;
 
@@ -748,6 +758,9 @@ begin
     var NowTime     : TDateTime;
     if ( GetTickCount64 < Saved.UntilTick ) and FileAge( FileName, NowTime ) and ( NowTime = Saved.WriteTime ) then
       Exit;
+    // Written from outside since the IDE saved it ( the time moved within the stamp's life ): force the reload.
+    if GetTickCount64 < Saved.UntilTick then
+      FForcedReloads.AddOrSetValue( FileName, True );
     FRecentSaves.Remove( FileName );
   end;
 
@@ -781,6 +794,7 @@ begin
   if GetTickCount64 < FGraceUntilTick then
   begin
     FPendingReloads.Clear;
+    FForcedReloads.Clear;
     Exit;
   end;
 
@@ -793,6 +807,9 @@ begin
     for I := 0 to FilesToProcess.Count - 1 do
     begin
       FileName      := FilesToProcess[ I ];
+      // Taken first, so a file skipped below leaves no mark to force a later, unrelated refresh.
+      var Forced    := FForcedReloads.ContainsKey( FileName );
+      FForcedReloads.Remove( FileName );
       Module        := FindOpenModule( FileName );
       // A form file belongs to the module of its unit.
       if ( Module = nil ) and SameText( ExtractFileExt( FileName ), '.dfm' ) then
@@ -811,7 +828,12 @@ begin
       end;
 
       try
-        Module.Refresh( False );
+        // Forced only for a write that followed an IDE save: unforced, the IDE judges "changed" by its own
+        // record of the file's time, which the save had already moved past that write, so it was not loaded
+        // until a later one ( live test 2026-12-11, a write 70 ms after a save ).  Anything else stays
+        // unforced, so a notification for an unchanged file reloads nothing.  The module has no unsaved
+        // changes ( checked above ) either way.
+        Module.Refresh( Forced );
         RefreshedFiles.Add( FileName );
       except
         on E: Exception do

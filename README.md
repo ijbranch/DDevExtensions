@@ -18,6 +18,8 @@ This version has been extensively re-worked for Delphi 10.2 and up.  Any identif
 
 **Version history, newest first.** The authoritative per-release detail is in `CHANGELOG.md`; this is the narrative summary.
 
+Version 3.26.30 makes the External Mod Monitor load a file written just after the IDE saved it.
+
 Version 3.26.29 has Parallel Build All expand macros such as `$(BDSCOMMONDIR)` in project output folders, as MSBuild does.
 
 Version 3.26.28 makes the Start Parameter Manager say when the 64-bit IDE ignores its choice, has the Unused Unit Detector read the search path as the compiler does, and stops the Empty Event Handler Detector listing `Execute` handlers and handlers holding a comment.
