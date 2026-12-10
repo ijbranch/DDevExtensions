@@ -262,12 +262,8 @@ type
     /// <summary>Raw parameter value (may contain macros).</summary>
     FValue: string;
 
-    /// <summary>True once the parameter value has been resolved into FResolvedValue.</summary>
-    FResolved: Boolean;
-    /// <summary>Cached resolved parameter value.</summary>
-    FResolvedValue: string;
-    /// <summary>Computes (and caches) the parameter value with macros resolved.</summary>
-    /// <returns>The parameter value with every macro expanded.</returns>
+    /// <summary>Computes the parameter value with macros resolved, afresh on every call ( nothing is cached ).</summary>
+    /// <returns>The parameter value with every macro expanded as things stand now.</returns>
     function GetResolvedValue: string;
     /// <summary>Setter for Value; marks the list modified on change.</summary>
     /// <param name="AValue">The new raw parameter value.</param>
@@ -288,7 +284,7 @@ type
     property Name: string read FName write SetName;
     /// <summary>Raw parameter value (may contain macros).</summary>
     property Value: string read FValue write SetValue;
-    /// <summary>Parameter value with macros resolved.</summary>
+    /// <summary>Parameter value with macros resolved at the time it is read.</summary>
     property ResolvedValue: string read GetResolvedValue;
   end;
 
@@ -457,7 +453,11 @@ type
 implementation
 
 uses
-  System.StrUtils, System.RegularExpressions, System.Variants, System.DateUtils, DelphiLexer, DelphiExpr;
+  System.Types, System.StrUtils, System.RegularExpressions, System.Variants, System.DateUtils, DelphiLexer, DelphiExpr;
+
+const
+  /// <summary>The misspelling of "FromFile" that builds before 3.26.22 wrote; read, never written.</summary>
+  sOldFromFileAttribute = 'FormFile';
 
 resourcestring
   RsNotAValidParamFile = 'Not a valid Start Parameters file: %s';
@@ -794,9 +794,17 @@ type
     FName           := ANode.Attributes[ 'Name' ];
     FValue          := ANode.Text;
 
-    if ANode.HasAttribute( 'FromFile' ) then
+    // Builds before 3.26.22 wrote a file name to a misspelt "FormFile" attribute, and left any "FromFile" beside it.
+    // This build removes "FormFile" when it saves, so a node with both was last saved by an older build: its
+    // "FormFile" is the newer value.  An older build always saved a file macro with no text, and left a stale
+    // "FormFile" beside the text of a macro it turned into a value: a "FormFile" beside text is ignored.
+    var UseOldFromFile := ANode.HasAttribute( sOldFromFileAttribute ) and ( Trim( FValue ) = '' );
+    if ANode.HasAttribute( 'FromFile' ) or UseOldFromFile then
     begin
-      FFileName     := ANode.Attributes[ 'FromFile' ];
+      if UseOldFromFile then
+        FFileName   := ANode.Attributes[ sOldFromFileAttribute ]
+      else
+        FFileName   := ANode.Attributes[ 'FromFile' ];
       FKind         := mkFile;
       if ANode.HasAttribute( 'Line' ) then
         FLine       := Trim( ANode.Attributes[ 'Line' ] );
@@ -806,9 +814,13 @@ type
     else
     begin
       FKind         := mkValue;
-      if ANode.AttributeNodes.Count > 1 then
+      // A stale "FormFile" ( see above ) is not counted: it is dropped at the next save.
+      var AttributeCount := ANode.AttributeNodes.Count;
+      if ANode.HasAttribute( sOldFromFileAttribute ) then
+        Dec( AttributeCount );
+      if AttributeCount > 1 then
       begin
-        if ANode.AttributeNodes.Count = 2 then
+        if AttributeCount = 2 then
         begin
           if not ANode.HasAttribute( 'Condition' ) then
             AErrors.Add( RsInvalidMacroAttributes );
@@ -823,10 +835,13 @@ type
   begin
     inherited SaveToXml( ANode );
     ANode.Attributes[ 'Name' ] := Name;
+    // Drop the misspelt attribute older builds wrote ( see LoadFromXml ).
+    if ANode.HasAttribute( sOldFromFileAttribute ) then
+      ANode.Attributes[ sOldFromFileAttribute ] := Null;
     if FileName <> '' then
     begin
       ANode.Text    := '';
-      ANode.Attributes[ 'FormFile' ] := FileName;
+      ANode.Attributes[ 'FromFile' ] := FileName;
 
       if FLine <> '' then
         ANode.Attributes[ 'Line' ] := Line
@@ -840,12 +855,9 @@ type
     end
     else
     begin
-      if ANode.HasAttribute( 'FromFile' ) then
-      begin
-        ANode.Attributes[ 'FormFile' ] := Null;
-        ANode.Attributes[ 'Line' ] := Null;
-        ANode.Attributes[ 'RegEx' ] := Null;
-      end;
+      ANode.Attributes[ 'FromFile' ] := Null;
+      ANode.Attributes[ 'Line' ] := Null;
+      ANode.Attributes[ 'RegEx' ] := Null;
       ANode.Text    := Value;
     end;
   end;
@@ -908,12 +920,9 @@ type
 
   function TStartParam.GetResolvedValue: string;
   begin
-    if not FResolved then
-    begin
-      FResolved     := True;
-      FResolvedValue := FOwner.ResolveValue( Self, Value );
-    end;
-    Result          := FResolvedValue
+    // Not cached: $(Day), environment variables, a macro's file and Value itself can all change after the
+    // first use, and a cached value outlived every one of those changes.
+    Result          := FOwner.ResolveValue( Self, Value );
   end;
 
   procedure TStartParam.LoadFromXml( ANode: IXMLNode; AErrors: TStrings );

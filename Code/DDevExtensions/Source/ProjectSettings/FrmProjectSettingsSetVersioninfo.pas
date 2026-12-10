@@ -708,35 +708,53 @@ end;
 
 procedure TFormProjectSettingsSetVersioninfo.btnApplyStringClick( Sender: TObject );
 
-  function GetVersionPString( var {ref} Version: TProjectVersion ): PString;
+  function GetVersionPString( var {ref} Version: TProjectVersion; out AField: TProjectVersionField ): PString;
   begin
     if Sender = btnApplyProductName then
-      Result        := @Version.ProductName
-
+    begin
+      Result        := @Version.ProductName;
+      AField        := pvfProductName;
+    end
     else if Sender = btnApplyProductVersion then
-      Result        := @Version.ProductVersionStr
-
+    begin
+      Result        := @Version.ProductVersionStr;
+      AField        := pvfProductVersion;
+    end
     else if Sender = btnApplyCompanyName then
-      Result        := @Version.CompanyName
-
+    begin
+      Result        := @Version.CompanyName;
+      AField        := pvfCompanyName;
+    end
     else if Sender = btnApplyLegalCopyright then
-      Result        := @Version.LegalCopyright
-
+    begin
+      Result        := @Version.LegalCopyright;
+      AField        := pvfLegalCopyright;
+    end
     else if Sender = btnApplyLegalTrademarks then
-      Result        := @Version.LegalTrademarks
-
+    begin
+      Result        := @Version.LegalTrademarks;
+      AField        := pvfLegalTrademarks;
+    end
     else if Sender = btnApplyFileDescription then
-      Result        := @Version.FileDescription
-
+    begin
+      Result        := @Version.FileDescription;
+      AField        := pvfFileDescription;
+    end
     else if Sender = btnApplyInternalName then
-      Result        := @Version.InternalName
-
+    begin
+      Result        := @Version.InternalName;
+      AField        := pvfInternalName;
+    end
     else if Sender = btnApplyComments then
-      Result        := @Version.Comments
-
+    begin
+      Result        := @Version.Comments;
+      AField        := pvfComments;
+    end
     else if Sender = btnApplyOriginalFilename then
-      Result        := @Version.OriginalFilename
-
+    begin
+      Result        := @Version.OriginalFilename;
+      AField        := pvfOriginalFilename;
+    end
     else
       raise Exception.CreateFmt( 'Unhandled Apply button: %s', [ ( Sender as TComponent ).Name ] );
   end;
@@ -747,6 +765,7 @@ var
   Edit              : TEdit;
   EditName          : string;
   P                 : PString;
+  Field             : TProjectVersionField;
   Project           : IOTAProject;
   Projects          : IOTAProjectArray;
 begin
@@ -774,12 +793,11 @@ begin
     Version := GetProjectVersion( Project );
     if Version.Valid then
     begin
-      P             := GetVersionPString( Version );
-      if P^ <> Value then
-      begin
-        P^          := Value;
-        SetProjectVersion( Project, Version, cbxApplyToAllPlatforms.Checked );
-      end;
+      P             := GetVersionPString( Version, Field );
+      // No test against the active configuration's value: another configuration may differ, and SetProjectVersion
+      // writes only the configurations whose value differs.
+      P^            := Value;
+      SetProjectVersion( Project, Version, cbxApplyToAllPlatforms.Checked, [ Field ] );
     end;
   end;
   ApplyFinished;
@@ -818,17 +836,15 @@ begin
   for Project in GetValidApplyProjects( ) do
   begin
     Version         := GetProjectVersion( Project );
-    if Version.Valid and
-      ( ( udMajor.Position <> Version.FileVersion.Major ) or
-      ( udMinor.Position <> Version.FileVersion.Minor ) or
-      ( udRelease.Position <> Version.FileVersion.Release ) ) then
+    if Version.Valid then
     begin
       Version.FileVersion.Major := udMajor.Position;
       Version.FileVersion.Minor := udMinor.Position;
       Version.FileVersion.Release := udRelease.Position;
       with Version.FileVersion do
         Version.FileVersionStr := Format( '%d.%d.%d.%d', [ Major, Minor, Release, Build ] );
-      SetProjectVersion( Project, Version, cbxApplyToAllPlatforms.Checked );
+      // The build number has its own Apply: each configuration keeps its own.
+      SetProjectVersion( Project, Version, cbxApplyToAllPlatforms.Checked, [ pvfMajor, pvfMinor, pvfRelease ] );
     end;
   end;
   ApplyFinished;
@@ -855,11 +871,8 @@ begin
     if Version.Valid then
     begin
       Value         := ExtractFileName( Project.ProjectOptions.TargetName );
-      if Value <> Version.OriginalFilename then
-      begin
-        Version.OriginalFilename := Value;
-        SetProjectVersion( Project, Version, cbxApplyToAllPlatforms.Checked );
-      end;
+      Version.OriginalFilename := Value;
+      SetProjectVersion( Project, Version, cbxApplyToAllPlatforms.Checked, [ pvfOriginalFilename ] );
     end;
   end;
   // Update selected version info
@@ -881,12 +894,12 @@ begin
   for Project in GetValidApplyProjects( ) do
   begin
     Version         := GetProjectVersion( Project );
-    if Version.Valid and ( Version.FileVersion.Build <> Value ) then
+    if Version.Valid then
     begin
       Version.FileVersion.Build := Value;
       with Version.FileVersion do
         Version.FileVersionStr := Format( '%d.%d.%d.%d', [ Major, Minor, Release, Build ] );
-      SetProjectVersion( Project, Version, cbxApplyToAllPlatforms.Checked );
+      SetProjectVersion( Project, Version, cbxApplyToAllPlatforms.Checked, [ pvfBuild ] );
     end;
   end;
   ApplyFinished;
@@ -1028,55 +1041,27 @@ end;
 procedure TFormProjectSettingsSetVersioninfo.btnExecuteIncrementClick( Sender: TObject );
 var
   Project           : IOTAProject;
-  Version           : TProjectVersion;
+  Increment         : TVersionIncrement;
 begin
+  Increment         := Default( TVersionIncrement );
+  Increment.IncBuild := cbxIncBuild.Checked;
+  Increment.BuildBy := udIncBuild.Position;
+  Increment.IncRelease := cbxIncRelease.Checked;
+  Increment.ReleaseBy := udIncRelease.Position;
+  Increment.IncMinor := cbxIncMinor.Checked;
+  Increment.MinorBy := udIncMinor.Position;
+  Increment.ZeroReleaseOnMinor := cbxZeroRelease2.Checked;
+  Increment.IncMajor := cbxIncMajor.Checked;
+  Increment.MajorBy := udIncMajor.Position;
+  Increment.ZeroMinorOnMajor := cbxZeroMinor.Checked;
+  Increment.ZeroReleaseOnMajor := cbxZeroRelease.Checked;
+
   var Skipped       := '';
   for Project in GetValidApplyProjects( ) do
-  begin
-    Version         := GetProjectVersion( Project );
-    if Version.Valid then
-    begin
-      // Work out the final parts in Integer first, resets included: a version part is a
-      // Word, and a value past 65535 would silently wrap to a small number.
-      var NewMajor: Integer := Version.FileVersion.Major;
-      var NewMinor: Integer := Version.FileVersion.Minor;
-      var NewRelease: Integer := Version.FileVersion.Release;
-      var NewBuild: Integer := Version.FileVersion.Build;
-      if cbxIncBuild.Checked then
-        Inc( NewBuild, udIncBuild.Position );
-      if cbxIncRelease.Checked then
-        Inc( NewRelease, udIncRelease.Position );
-      if cbxIncMinor.Checked then
-      begin
-        Inc( NewMinor, udIncMinor.Position );
-        if cbxZeroRelease2.Checked then
-          NewRelease := 0;
-      end;
-      if cbxIncMajor.Checked then
-      begin
-        Inc( NewMajor, udIncMajor.Position );
-        if cbxZeroMinor.Checked then
-          NewMinor  := 0;
-        if cbxZeroRelease.Checked then
-          NewRelease := 0;
-      end;
-
-      if ( NewMajor > High( Word ) ) or ( NewMinor > High( Word ) ) or ( NewRelease > High( Word ) ) or
-        ( NewBuild > High( Word ) ) then
-      begin
-        Skipped     := Skipped + #13#10 + '    ' + ExtractFileName( Project.FileName );
-        Continue;
-      end;
-
-      Version.FileVersion.Major := NewMajor;
-      Version.FileVersion.Minor := NewMinor;
-      Version.FileVersion.Release := NewRelease;
-      Version.FileVersion.Build := NewBuild;
-      with Version.FileVersion do
-        Version.FileVersionStr := Format( '%d.%d.%d.%d', [ Major, Minor, Release, Build ] );
-      SetProjectVersion( Project, Version, cbxApplyToAllPlatforms.Checked );
-    end;
-  end;
+    // Each configuration goes up from its own numbers, not from the active configuration's.
+    if GetProjectVersion( Project ).Valid and
+      not IncrementProjectVersion( Project, Increment, cbxApplyToAllPlatforms.Checked ) then
+      Skipped       := Skipped + #13#10 + '    ' + ExtractFileName( Project.FileName );
   ApplyFinished;
   if ( Skipped <> '' ) then
     MessageDlg( 'These projects were left unchanged, because the increment would take a version part past ' +

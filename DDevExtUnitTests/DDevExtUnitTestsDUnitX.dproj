@@ -195,6 +195,8 @@
         <DCCReference Include="TestDependencyViewerCoreDUnitX.pas"/>
         <DCCReference Include="..\Shared\ImportHooking.pas"/>
         <DCCReference Include="TestImportHookingDUnitX.pas"/>
+        <DCCReference Include="..\Code\DDevExtensions\Source\StartParameterManager\StartParameterClasses.pas"/>
+        <DCCReference Include="TestStartParameterClassesDUnitX.pas"/>
         <DCCReference Include="..\Shared\PascalParser\DelphiDesignerParser.pas"/>
         <DCCReference Include="TestDelphiDesignerParserDUnitX.pas"/>
         <DCCReference Include="..\Code\DDevExtensions\Source\DeadCodeDetector\DeadCodeCore.pas"/>

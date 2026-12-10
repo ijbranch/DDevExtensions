@@ -141,17 +141,77 @@ type
     Comments: string;
   end;
 
+  /// <summary>
+  /// One part of a TProjectVersion that SetProjectVersion may write.  The four numbers also rewrite the
+  /// configuration's FileVersion key, from that configuration's own numbers.
+  /// </summary>
+  TProjectVersionField = ( pvfMajor, pvfMinor, pvfRelease, pvfBuild, pvfProductVersion, pvfProductName, pvfCompanyName,
+    pvfFileDescription, pvfLegalCopyright, pvfLegalTrademarks, pvfInternalName, pvfOriginalFilename, pvfComments );
+  /// <summary>The parts of a TProjectVersion that SetProjectVersion writes; every other part is left as it is.</summary>
+  TProjectVersionFields = set of TProjectVersionField;
+
+const
+  /// <summary>The four file-version numbers.</summary>
+  pvfFileVersionNumbers = [ pvfMajor, pvfMinor, pvfRelease, pvfBuild ];
+
+type
+  /// <summary>
+  /// What IncrementProjectVersion adds to each configuration's own file version, and which parts it then resets.
+  /// </summary>
+  TVersionIncrement = record
+    /// <summary>True to add MajorBy to the major number.</summary>
+    IncMajor: Boolean;
+    /// <summary>Amount added to the major number when IncMajor is True.</summary>
+    MajorBy: Integer;
+    /// <summary>True to reset the minor number to 0 when the major number is incremented.</summary>
+    ZeroMinorOnMajor: Boolean;
+    /// <summary>True to reset the release number to 0 when the major number is incremented.</summary>
+    ZeroReleaseOnMajor: Boolean;
+    /// <summary>True to add MinorBy to the minor number.</summary>
+    IncMinor: Boolean;
+    /// <summary>Amount added to the minor number when IncMinor is True.</summary>
+    MinorBy: Integer;
+    /// <summary>True to reset the release number to 0 when the minor number is incremented.</summary>
+    ZeroReleaseOnMinor: Boolean;
+    /// <summary>True to add ReleaseBy to the release number.</summary>
+    IncRelease: Boolean;
+    /// <summary>Amount added to the release number when IncRelease is True.</summary>
+    ReleaseBy: Integer;
+    /// <summary>True to add BuildBy to the build number.</summary>
+    IncBuild: Boolean;
+    /// <summary>Amount added to the build number when IncBuild is True.</summary>
+    BuildBy: Integer;
+  end;
+
 /// <summary>Reads the version-info block from Project's options or .res file (depending on Delphi version).</summary>
 /// <param name="Project">Project to read.</param>
 /// <returns>The version data; Valid is False when the project has no version information.</returns>
 function GetProjectVersion( Project: IOTAProject ): TProjectVersion;
-/// <summary>Writes Version back into Project; pass UpdateAllPlatforms=True to mirror across every platform/configuration.</summary>
-/// <returns>True when at least one configuration was updated.</returns>
+/// <summary>
+/// Writes the named parts of Version into every configuration of Project that includes version information, on
+/// the active platform or on all of them.  Only those parts are written: a configuration keeps its own value of
+/// every other part ( a Release configuration's own description or version is not replaced by the active one's ).
+/// </summary>
+/// <returns>True when at least one configuration includes version information.</returns>
 /// <param name="Project">Project to update.</param>
 /// <param name="Version">Data to write; nothing is written unless Valid is True.</param>
 /// <param name="UpdateAllPlatforms">True to write every platform, False for the active platform only.</param>
-function SetProjectVersion( Project: IOTAProject; const Version: TProjectVersion; UpdateAllPlatforms: Boolean ): Boolean;
-/// <summary>Increments the build number of Project's file version and writes it back to all platforms.</summary>
+/// <param name="Fields">The parts of Version to write.</param>
+function SetProjectVersion( Project: IOTAProject; const Version: TProjectVersion; UpdateAllPlatforms: Boolean;
+  Fields: TProjectVersionFields ): Boolean;
+/// <summary>
+/// Increments the file version of every configuration of Project that includes version information, on the active
+/// platform or on all of them, each from its own numbers: a Release configuration's own build number goes up from its
+/// own value, not from the active configuration's.  Nothing is written when any configuration's result would pass
+/// 65535.
+/// </summary>
+/// <returns>False when nothing was written because a part would pass 65535; True otherwise.</returns>
+/// <param name="Project">Project to update.</param>
+/// <param name="Increment">What to add and what to reset.</param>
+/// <param name="UpdateAllPlatforms">True to change every platform, False for the active platform only.</param>
+function IncrementProjectVersion( Project: IOTAProject; const Increment: TVersionIncrement;
+  UpdateAllPlatforms: Boolean ): Boolean;
+/// <summary>Increments the build number of every configuration of Project, on all platforms, each from its own.</summary>
 /// <param name="Project">Project to update; nil is ignored.</param>
 procedure IncrementBuildVersion( Project: IOTAProject );
 /// <summary>Adds or updates an extra StringFileInfo key (such as a custom field) across every configuration.</summary>
@@ -168,18 +228,14 @@ uses
 
 procedure IncrementBuildVersion( Project: IOTAProject );
 var
-  Version           : TProjectVersion;
+  Increment         : TVersionIncrement;
 begin
   if Project <> nil then
   begin
-    Version         := GetProjectVersion( Project );
-    if Version.Valid then
-    begin
-      Version.FileVersion.Build := Version.FileVersion.Build + 1;
-      with Version.FileVersion do
-        Version.FileVersionStr := Format( '%d.%d.%d.%d', [ Major, Minor, Release, Build ] );
-      SetProjectVersion( Project, Version, True );
-    end;
+    Increment       := Default( TVersionIncrement );
+    Increment.IncBuild := True;
+    Increment.BuildBy := 1;
+    IncrementProjectVersion( Project, Increment, True );
   end;
 end;
 
@@ -271,7 +327,8 @@ begin
   end;
 end;
 
-function SetProjectVersion( Project: IOTAProject; const Version: TProjectVersion; UpdateAllPlatforms: Boolean ): Boolean;
+function SetProjectVersion( Project: IOTAProject; const Version: TProjectVersion; UpdateAllPlatforms: Boolean;
+  Fields: TProjectVersionFields ): Boolean;
 var
   Configurations    : IOTAProjectOptionsConfigurations;
   BuildConfig       : IOTABuildConfiguration;
@@ -279,13 +336,19 @@ var
   OrgKeys, Keys     : string;
   Modified          : Boolean;
 
-  procedure SetBuildConfigInt( const Option: string; Value: Integer );
+  procedure SetBuildConfigInt( AField: TProjectVersionField; const Option: string; Value: Integer );
   begin
-    if BuildConfig.AsInteger[ Option ] <> Value then
+    if ( AField in Fields ) and ( BuildConfig.AsInteger[ Option ] <> Value ) then
     begin
       BuildConfig.AsInteger[ Option ] := Value;
       Modified      := True;
     end;
+  end;
+
+  procedure SetKey( AField: TProjectVersionField; const AKey, AValue: string );
+  begin
+    if AField in Fields then
+      SetVersionInfoKey( VerInfoKeys, AKey, AValue );
   end;
 
 begin
@@ -301,10 +364,12 @@ begin
       begin
         if UpdateAllPlatforms or SameText( BuildConfig.Platform, Configurations.ActivePlatformName ) then
         begin
-          SetBuildConfigInt( sVerInfo_MajorVer, Version.FileVersion.Major );
-          SetBuildConfigInt( sVerInfo_MinorVer, Version.FileVersion.Minor );
-          SetBuildConfigInt( sVerInfo_Release, Version.FileVersion.Release );
-          SetBuildConfigInt( sVerInfo_Build, Version.FileVersion.Build );
+          // Only the parts asked for: writing every part from the active configuration flattened each other
+          // configuration's own version and keys into the active one's.
+          SetBuildConfigInt( pvfMajor, sVerInfo_MajorVer, Version.FileVersion.Major );
+          SetBuildConfigInt( pvfMinor, sVerInfo_MinorVer, Version.FileVersion.Minor );
+          SetBuildConfigInt( pvfRelease, sVerInfo_Release, Version.FileVersion.Release );
+          SetBuildConfigInt( pvfBuild, sVerInfo_Build, Version.FileVersion.Build );
 
           VerInfoKeys := TStringList.Create;
           try
@@ -312,16 +377,20 @@ begin
             SplitVersionInfoKeys( OrgKeys, VerInfoKeys );
 
             // SetVersionInfoKey keeps a key whose value is empty; TStrings.Values deleted it.
-            SetVersionInfoKey( VerInfoKeys, 'FileVersion', Version.FileVersionStr );
-            SetVersionInfoKey( VerInfoKeys, 'ProductVersion', Version.ProductVersionStr );
-            SetVersionInfoKey( VerInfoKeys, 'ProductName', Version.ProductName );
-            SetVersionInfoKey( VerInfoKeys, 'CompanyName', Version.CompanyName );
-            SetVersionInfoKey( VerInfoKeys, 'FileDescription', Version.FileDescription );
-            SetVersionInfoKey( VerInfoKeys, 'LegalCopyright', Version.LegalCopyright );
-            SetVersionInfoKey( VerInfoKeys, 'LegalTrademarks', Version.LegalTrademarks );
-            SetVersionInfoKey( VerInfoKeys, 'InternalName', Version.InternalName );
-            SetVersionInfoKey( VerInfoKeys, 'OriginalFilename', Version.OriginalFilename );
-            SetVersionInfoKey( VerInfoKeys, 'Comments', Version.Comments );
+            // The FileVersion key follows this configuration's own numbers, of which only some may have changed.
+            if Fields * pvfFileVersionNumbers <> [] then
+              SetVersionInfoKey( VerInfoKeys, 'FileVersion', Format( '%d.%d.%d.%d', [ BuildConfig.AsInteger[ sVerInfo_MajorVer ],
+                BuildConfig.AsInteger[ sVerInfo_MinorVer ], BuildConfig.AsInteger[ sVerInfo_Release ],
+                BuildConfig.AsInteger[ sVerInfo_Build ] ] ) );
+            SetKey( pvfProductVersion, 'ProductVersion', Version.ProductVersionStr );
+            SetKey( pvfProductName, 'ProductName', Version.ProductName );
+            SetKey( pvfCompanyName, 'CompanyName', Version.CompanyName );
+            SetKey( pvfFileDescription, 'FileDescription', Version.FileDescription );
+            SetKey( pvfLegalCopyright, 'LegalCopyright', Version.LegalCopyright );
+            SetKey( pvfLegalTrademarks, 'LegalTrademarks', Version.LegalTrademarks );
+            SetKey( pvfInternalName, 'InternalName', Version.InternalName );
+            SetKey( pvfOriginalFilename, 'OriginalFilename', Version.OriginalFilename );
+            SetKey( pvfComments, 'Comments', Version.Comments );
 
             Keys    := JoinVersionInfoKeys( VerInfoKeys );
 
@@ -340,6 +409,93 @@ begin
     if Modified then
       Project.MarkModified;
   end;
+end;
+
+function IncrementProjectVersion( Project: IOTAProject; const Increment: TVersionIncrement;
+  UpdateAllPlatforms: Boolean ): Boolean;
+type
+  TNumbers = array[ 0..3 ] of Integer; // major, minor, release, build
+const
+  NumberOptions     : array[ 0..3 ] of string = ( sVerInfo_MajorVer, sVerInfo_MinorVer, sVerInfo_Release, sVerInfo_Build );
+var
+  Configurations    : IOTAProjectOptionsConfigurations;
+  Targets           : TArray<IOTABuildConfiguration>;
+  NewNumbers        : TArray<TNumbers>;
+  BuildConfig       : IOTABuildConfiguration;
+  VerInfoKeys       : TStrings;
+  OrgKeys, Keys     : string;
+  I, Part           : Integer;
+  Modified          : Boolean;
+begin
+  Result            := True;
+  if not Supports( Project.ProjectOptions, IOTAProjectOptionsConfigurations, Configurations ) then
+    Exit;
+
+  // Work out every configuration's new numbers before writing any: a child configuration that inherits a number
+  // from its parent would otherwise read the parent's already-incremented value and be incremented twice.
+  for BuildConfig in GetAllConfigurations( Project ) do
+    if BuildConfig.AsBoolean[ sVerInfo_IncludeVerInfo ] and
+      ( UpdateAllPlatforms or SameText( BuildConfig.Platform, Configurations.ActivePlatformName ) ) then
+    begin
+      var Numbers   : TNumbers;
+      for Part := 0 to 3 do
+        Numbers[ Part ] := BuildConfig.AsInteger[ NumberOptions[ Part ] ];
+      // Same order and resets as the dialog always used; worked out in Integer so a part past 65535 is caught,
+      // not wrapped.
+      if Increment.IncBuild then
+        Inc( Numbers[ 3 ], Increment.BuildBy );
+      if Increment.IncRelease then
+        Inc( Numbers[ 2 ], Increment.ReleaseBy );
+      if Increment.IncMinor then
+      begin
+        Inc( Numbers[ 1 ], Increment.MinorBy );
+        if Increment.ZeroReleaseOnMinor then
+          Numbers[ 2 ] := 0;
+      end;
+      if Increment.IncMajor then
+      begin
+        Inc( Numbers[ 0 ], Increment.MajorBy );
+        if Increment.ZeroMinorOnMajor then
+          Numbers[ 1 ] := 0;
+        if Increment.ZeroReleaseOnMajor then
+          Numbers[ 2 ] := 0;
+      end;
+      for Part := 0 to 3 do
+        if ( Numbers[ Part ] < 0 ) or ( Numbers[ Part ] > High( Word ) ) then
+          Exit( False );
+      Targets       := Targets + [ BuildConfig ];
+      NewNumbers    := NewNumbers + [ Numbers ];
+    end;
+
+  Modified          := False;
+  for I := 0 to High( Targets ) do
+  begin
+    BuildConfig     := Targets[ I ];
+    for Part := 0 to 3 do
+      if BuildConfig.AsInteger[ NumberOptions[ Part ] ] <> NewNumbers[ I ][ Part ] then
+      begin
+        BuildConfig.AsInteger[ NumberOptions[ Part ] ] := NewNumbers[ I ][ Part ];
+        Modified    := True;
+      end;
+
+    VerInfoKeys     := TStringList.Create;
+    try
+      OrgKeys       := BuildConfig.Value[ sVerInfo_Keys ];
+      SplitVersionInfoKeys( OrgKeys, VerInfoKeys );
+      SetVersionInfoKey( VerInfoKeys, 'FileVersion', Format( '%d.%d.%d.%d', [ NewNumbers[ I ][ 0 ], NewNumbers[ I ][ 1 ],
+        NewNumbers[ I ][ 2 ], NewNumbers[ I ][ 3 ] ] ) );
+      Keys          := JoinVersionInfoKeys( VerInfoKeys );
+      if Keys <> OrgKeys then
+      begin
+        BuildConfig.Value[ sVerInfo_Keys ] := Keys;
+        Modified    := True;
+      end;
+    finally
+      VerInfoKeys.Free;
+    end;
+  end;
+  if Modified then
+    Project.MarkModified;
 end;
 
 function SetVersionInfoExtraKey( AProject: IOTAProject; const AKey, AValue: string ): Boolean;
@@ -561,7 +717,13 @@ begin
     end;
     if IconFileName <> '' then
     begin
+{$IFDEF CPUX64}
+      // The 64-bit coreide does not export ExpandRootMacro: the delayed import fails when it is called
+      // ( Set Versioninfo then failed on selecting any project with an icon ).  Expand with our own macros.
+      IconFileName  := ExpandDirMacros( IconFileName, AProject );
+{$ELSE}
       IconFileName  := ExpandRootMacro( IconFileName );
+{$ENDIF CPUX64}
       // Resolve a relative path against the project folder without changing the process-wide
       // current directory, which every other IDE thread shares.
       if not TPath.IsPathRooted( IconFileName ) then

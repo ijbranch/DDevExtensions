@@ -47,7 +47,10 @@ type
     /// <summary>IOTAModuleNotifier callback that authorises overwrite-on-save (always True).</summary>
     /// <returns>Always True.</returns>
     function CheckOverwrite: Boolean;
-    /// <summary>Renames the .params and .params.local files when the project is renamed.</summary>
+    /// <summary>
+    /// Copies the .params and .params.local files to the project's new name ( never over an existing file ) and
+    /// reloads the list from the new .params file, so the original project keeps its files after Save As.
+    /// </summary>
     /// <param name="NewName">The project's new file name.</param>
     procedure ModuleRenamed( const NewName: string );
   public
@@ -262,12 +265,32 @@ begin
 end;
 
 procedure TProjectParameters.ModuleRenamed( const NewName: string );
+var
+  NewParamFileName  : string;
 begin
+  // Copied, not moved: Save As leaves the original project in place, and it keeps its parameter files.  An
+  // existing file of the new name is never overwritten.  The files were moved, so the original lost them.
   if Parameters.FindIncludeParamList( sLocalIncludeParamFileName ) <> nil then
     if LocalParameters.FileName <> '' then
-      MoveFile( PChar( LocalParameters.FileName ), PChar( GetParamFileName( NewName, True ) ) );
+      CopyFile( PChar( LocalParameters.FileName ), PChar( GetParamFileName( NewName, True ) ), True );
   if FParameters.FileName <> '' then
-    MoveFile( PChar( Parameters.FileName ), PChar( GetParamFileName( NewName, False ) ) );
+  begin
+    NewParamFileName := GetParamFileName( NewName, False );
+    CopyFile( PChar( Parameters.FileName ), PChar( NewParamFileName ), True );
+    // Follow the new file: the list still named the old one, so a later Reload watched the wrong file.
+    if FileExists( NewParamFileName ) then
+    begin
+      try
+        Parameters.LoadFromFile( NewParamFileName );
+      except
+        // Shown, not raised into the IDE's rename; the list is left empty and is loaded again on the next update.
+        Application.HandleException( nil );
+      end;
+      // The reload freed every TStartParam the combo's items may point at.
+      if Self = FOwner.FActiveParams then
+        FOwner.UpdateStartParameters( nil );
+    end;
+  end;
 end;
 
 procedure TProjectParameters.Save;

@@ -127,7 +127,9 @@ uses
   DependencyViewerCore in '..\Code\DDevExtensions\Source\DependencyViewer\DependencyViewerCore.pas',
   TestDependencyViewerCoreDUnitX in 'TestDependencyViewerCoreDUnitX.pas',
   ImportHooking in '..\Shared\ImportHooking.pas',
-  TestImportHookingDUnitX in 'TestImportHookingDUnitX.pas';
+  TestImportHookingDUnitX in 'TestImportHookingDUnitX.pas',
+  StartParameterClasses in '..\Code\DDevExtensions\Source\StartParameterManager\StartParameterClasses.pas',
+  TestStartParameterClassesDUnitX in 'TestStartParameterClassesDUnitX.pas';
 
 {$R *.res}
 

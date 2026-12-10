@@ -281,7 +281,7 @@ type
     procedure LoadPathTypes;
     /// <summary>Reads the current path value from the registry into both the original and working lists.</summary>
     procedure LoadCurrentPaths;
-    /// <summary>Initialises the working list with a sorted copy of the original paths.</summary>
+    /// <summary>Initialises the working list with a copy of the original paths, in their stored order.</summary>
     procedure LoadWorkingPaths;
     /// <summary>Refreshes lvBackups from the backup manager.</summary>
     procedure LoadBackupHistory;
@@ -441,8 +441,12 @@ begin
 
   // Remind user to restart Delphi if changes were applied
   if FChangesApplied then
+    // The paths were written to the registry, but the IDE still holds the old values in memory: saving its
+    // Library options before the restart writes those back over ours.
     ShowMessage( 'Library paths have been updated.' + #13#10 + #13#10 +
-      'For the changes to take effect, you must close and reopen Delphi.' );
+      'For the changes to take effect, you must close and reopen Delphi.' + #13#10 + #13#10 +
+      'Until then, do not press Save in Tools > Options ( Language > Delphi > Library ): the IDE would write ' +
+      'its old paths back over these changes.' );
 
   FormLibraryPathSorterInstance := nil;
   Action            := caFree;
@@ -540,68 +544,24 @@ begin
 end;
 
 procedure TFormLibraryPathSorter.LoadWorkingPaths;
-var
-  SortedPaths       : string;
-  PathList          : TStringList;
-  OriginalCount     : Integer;
 begin
   lstWorking.Items.Clear;
 
   if ( LibraryPathSorterPlugin = nil ) or ( FOriginalPaths = '' ) then
     Exit;
 
-  // Namespace prefixes are an ordered list of unit-scope names, not directories:
-  // their order decides which unit an unqualified name resolves to, so they start
-  // in their stored order and are only ever reordered by hand.
-  if ( GetSelectedPathType = lptNamespacePrefixes ) then
-  begin
-    lstWorking.Items.Assign( lstCurrent.Items );
-    lstCurrent.Invalidate;
-    UpdateStatus( 'Namespace prefixes are shown in their stored order: their order decides unit resolution.' );
-    Exit;
-  end;
-
-  OriginalCount     := lstCurrent.Items.Count;
-
-  try
-    // Start with alphabetically sorted paths in the working panel
-    SortedPaths     := LibraryPathSorterPlugin.PathHandler.SortPaths( FOriginalPaths, True );
-
-    PathList        := TStringList.Create;
-    try
-      SplitPaths( PathList, SortedPaths, False );
-
-      // Verify no paths were lost during sort
-      if PathList.Count <> OriginalCount then
-      begin
-        // Sort lost paths - fall back to unsorted copy
-        UpdateStatus( Format( 'WARNING: Sort lost paths (%d -> %d). Using unsorted copy.',
-            [ OriginalCount, PathList.Count ] ) );
-        lstWorking.Items.Assign( lstCurrent.Items );
-      end
-      else
-      begin
-        lstWorking.Items.Assign( PathList );
-      end;
-    finally
-      PathList.Free;
-    end;
-  except
-    on E: Exception do
-    begin
-      // On any error, fall back to unsorted copy
-      UpdateStatus( 'Error sorting paths: ' + E.Message );
-      lstWorking.Items.Assign( lstCurrent.Items );
-    end;
-  end;
+  // Every path type starts in its stored order: the order decides which unit or DCU is found first, so
+  // sorting is the user's explicit act ( A-Z ).  The working panel started sorted, and an Apply made only to
+  // delete one path silently rewrote the whole value in alphabetical order.
+  lstWorking.Items.Assign( lstCurrent.Items );
 
   // Refresh original panel to update missing path highlighting
   lstCurrent.Invalidate;
 
-  // Final check for count mismatch (should not happen now)
-  if lstWorking.Items.Count <> lstCurrent.Items.Count then
-    UpdateStatus( Format( 'WARNING: Original has %d paths, Working has %d!',
-        [ lstCurrent.Items.Count, lstWorking.Items.Count ] ) );
+  if ( GetSelectedPathType = lptNamespacePrefixes ) then
+    UpdateStatus( 'Namespace prefixes are shown in their stored order: their order decides unit resolution.' )
+  else
+    UpdateStatus( Format( '%d paths loaded, in their stored order ( A-Z sorts them )', [ lstWorking.Items.Count ] ) );
 end;
 
 procedure TFormLibraryPathSorter.LoadBackupHistory;

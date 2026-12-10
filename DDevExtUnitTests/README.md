@@ -38,9 +38,10 @@ VCL and the IDE so they can be tested outside it.
 | `TestDfmPasConsistencyCoreDUnitX.pas` | `DfmPasConsistencyCore` - DFM/PAS comparison | 9 |
 | `TestDependencyViewerCoreDUnitX.pas` | `DependencyViewerCore` - conditionals, cycles, layer rules | 13 |
 | `TestImportHookingDUnitX.pas` | `ImportHooking` - import redirection and restoration | 3 |
-| `TestParallelBuildCoreDUnitX.pas` | `ParallelBuildCore` - `.dproj` resolution, build plan and schedule, command lines, EurekaLog rules | 42 |
+| `TestParallelBuildCoreDUnitX.pas` | `ParallelBuildCore` - `.dproj` resolution, build plan and schedule, command lines, EurekaLog rules | 43 |
 | `TestParallelBuildRunnerDUnitX.pas` | `ParallelBuildRunner` - real processes, co-ordinator, cancel | 29 |
-| | **Total** | **497 on Win64 ( 2026-12-10 )** |
+| `TestStartParameterClassesDUnitX.pas` | `StartParameterClasses` - `.params` file macros round-trip, resolved values stay current | 8 |
+| | **Total** | **506 on Win64 ( 2026-12-10 )** |
 
 Some of these units are not RTL-only cores (`VirtTreeHandler`, `FrmExcelExport`, `Hooking`, `ImportHooking`, `FileWatcher`):
 the fixtures test them in-process without the IDE.
@@ -188,7 +189,7 @@ This copies 5 production DFM files from `E:\DBiWorkflow Development` to `TestDat
 
 ## Test Results
 
-**✅ All 41 DFM-parser tests passing** (497 tests across the whole suite on Win64, all passing, 2026-12-10):
+**✅ All 41 DFM-parser tests passing** (506 tests across the whole suite on Win64, all passing, 2026-12-10):
 - Synthetic test cases covering all DFM features
 - Real-world production DFM files from DBiWorkflow (5 files, 67 KB total)
 

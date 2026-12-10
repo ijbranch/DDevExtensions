@@ -708,12 +708,15 @@ end;
 function GetPlatformEnvOptionPaths( const APlatformName, APersonality, AOptionName: string ): string;
 var
   EnvOptions        : IOTAEnvironmentOptions;
-{$IF CompilerVersion >= 23.0} // XE2+
+{$IF ( CompilerVersion >= 23.0 ) and not Defined( CPUX64 )} // XE2+
   PlatformEnvOptionsPtr: PObject;
   PropFieldPtr      : ^TPropField;
 {$IFEND}
 begin
-{$IF CompilerVersion >= 23.0} // XE2+
+  // Not on Win64: the 64-bit coreide exports neither PlatformManager nor TPlatformManager.GetEnvOptions, and
+  // those delayed imports fail when called ( the File Selector then failed to open ).  The 64-bit IDE reads
+  // the paths through IOTAEnvironmentOptions below, which answers for the IDE's current platform.
+{$IF ( CompilerVersion >= 23.0 ) and not Defined( CPUX64 )} // XE2+
   if APlatformName <> '' then
   begin
     PlatformEnvOptionsPtr := PlatformManager.GetEnvOptions( APlatformName, APersonality );

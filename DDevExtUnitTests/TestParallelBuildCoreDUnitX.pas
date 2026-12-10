@@ -38,9 +38,13 @@ type
     /// <summary>Proves the DCU key is the absolute folder, upper-cased, so two spellings of one folder collide.</summary>
     [ Test ]
     procedure TestDcuLockKeyResolvesRelativeFolder;
-    /// <summary>Proves a project with no DCU folder set is keyed by its own folder, where its DCUs then go.</summary>
+    /// <summary>
+    /// Proves projects with no DCU folder set share one key, wherever they are: their DCUs go beside each unit's
+    /// source, so two of them compiling one shared unit write the same <c>.dcu</c> and must not run together.
+    /// Each was keyed by its own folder, so they did.  A project that sets a DCU folder keeps a key of its own.
+    /// </summary>
     [ Test ]
-    procedure TestDcuLockKeyDefaultsToProjectFolder;
+    procedure TestDcuLockKeyBesideSourcesIsShared;
     /// <summary>Proves two projects in one folder with the same relative DCU folder get the same key.</summary>
     [ Test ]
     procedure TestDcuLockKeySharedFolderCollides;
@@ -53,6 +57,13 @@ type
     /// <summary>Proves a dependency declared in the group makes the dependent project wait.</summary>
     [ Test ]
     procedure TestPlanHonoursGroupDependencies;
+    /// <summary>
+    /// Proves a member and a dependency the group names by an absolute path ( a project on another drive ) are
+    /// found, so the dependent project waits.  The path was joined to the group folder, matched nothing, and the
+    /// declared dependency was dropped without a word.
+    /// </summary>
+    [ Test ]
+    procedure TestPlanHonoursAbsoluteGroupPaths;
     /// <summary>Proves a package waits for the group's packages it requires and for no other package.</summary>
     [ Test ]
     procedure TestPlanPackageRequires;
@@ -314,10 +325,16 @@ begin
 
 end;
 
-procedure TTestParallelBuildCore.TestDcuLockKeyDefaultsToProjectFolder;
+procedure TTestParallelBuildCore.TestDcuLockKeyBesideSourcesIsShared;
 begin
 
-  Assert.AreEqual( 'C:\SRC\APP', DcuLockKey( 'C:\Src\App\App.dproj', DprojOf( 'Application', [ ] ), 'Release', 'Win64' ), False );
+  var sFirst  := DcuLockKey( 'C:\Src\App\App.dproj', DprojOf( 'Application', [ ] ), 'Release', 'Win64' );
+  var sSecond := DcuLockKey( 'D:\Other\Tool\Tool.dproj', DprojOf( 'Library', [ ] ), 'Debug', 'Win32' );
+  var sOwn    := DcuLockKey( 'C:\Src\App\App.dproj', SAMPLE_DPROJ, 'Release', 'Win64' );
+
+  Assert.AreEqual( sFirst, sSecond, False );
+  Assert.AreNotEqual( 'C:\SRC\APP', sFirst, True );
+  Assert.AreNotEqual( sFirst, sOwn, True );
 
 end;
 
@@ -383,6 +400,24 @@ begin
     InputOf( 'C:\G\B\B.dproj', DprojOf( 'Application', [ ] ) ) ] );
 
   Assert.AreEqual( 2, Length( raPlan ) );
+  Assert.AreEqual( 0, Length( raPlan[ 0 ].DependsOn ) );
+  Assert.AreEqual( 1, Length( raPlan[ 1 ].DependsOn ) );
+  Assert.AreEqual( 0, raPlan[ 1 ].DependsOn[ 0 ] );
+
+end;
+
+procedure TTestParallelBuildCore.TestPlanHonoursAbsoluteGroupPaths;
+begin
+
+  // The library lives on another drive, so the IDE writes it into the group as an absolute path.
+  var sGroup :=
+    '<Project><ItemGroup>' +
+    '<Projects Include="D:\Lib\Dll\Dll.dproj"><Dependencies/></Projects>' +
+    '<Projects Include="App\App.dproj"><Dependencies>D:\Lib\Dll\Dll.dproj</Dependencies></Projects>' +
+    '</ItemGroup></Project>';
+  var raPlan := BuildPlan( 'E:\Grp\All.groupproj', sGroup, [ InputOf( 'D:\Lib\Dll\Dll.dproj', DprojOf( 'Library', [ ] ) ),
+    InputOf( 'E:\Grp\App\App.dproj', DprojOf( 'Application', [ ] ) ) ] );
+
   Assert.AreEqual( 0, Length( raPlan[ 0 ].DependsOn ) );
   Assert.AreEqual( 1, Length( raPlan[ 1 ].DependsOn ) );
   Assert.AreEqual( 0, raPlan[ 1 ].DependsOn[ 0 ] );

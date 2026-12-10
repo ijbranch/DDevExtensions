@@ -184,6 +184,11 @@ const
   DEFAULT_MAX_WORKERS = 8;
   /// <summary>The most workers a setting may ask for.</summary>
   WORKER_LIMIT = 32;
+  /// <summary>
+  /// The DCU lock key of every project that sets no DCU folder, whose DCUs go beside their sources; <c>*</c> cannot
+  /// occur in a folder name, so it never equals a real folder's key.
+  /// </summary>
+  DCU_BESIDE_SOURCES_KEY = '*DCUS BESIDE SOURCES*';
 
 /// <summary>Reads a project's kind from its <c>AppType</c>.</summary>
 /// <param name="ADprojText">The text of the <c>.dproj</c>.</param>
@@ -207,7 +212,10 @@ function ResolveDprojProperty( const ADprojText, AProperty, AConfig, APlatform: 
 /// <param name="ADprojText">The text of the <c>.dproj</c>.</param>
 /// <param name="AConfig">The configuration name.</param>
 /// <param name="APlatform">The platform name.</param>
-/// <returns>The absolute folder, upper-cased and without a trailing delimiter; the project folder when none is set.</returns>
+/// <returns>
+/// The absolute folder, upper-cased and without a trailing delimiter; <c>DCU_BESIDE_SOURCES_KEY</c>, shared by every
+/// such project, when none is set.
+/// </returns>
 function DcuLockKey( const ADprojFile, ADprojText, AConfig, APlatform: string ): string;
 
 /// <summary>Lists the packages a package project requires, from its <c>.dcp</c> references.</summary>
@@ -359,10 +367,13 @@ begin
 
 end;
 
-/// <summary>Resolves a folder a <c>.dproj</c> names against the project's own folder.</summary>
-/// <param name="ADprojFile">Absolute path of the <c>.dproj</c>.</param>
-/// <param name="AFolder">The folder as written; empty means the project folder.</param>
-/// <returns>The absolute folder without a trailing delimiter.</returns>
+/// <summary>
+/// Resolves a folder or file a <c>.dproj</c> ( or <c>.groupproj</c> ) names against that file's own folder; a
+/// rooted path ( another drive, a share ) is taken as it stands.
+/// </summary>
+/// <param name="ADprojFile">Absolute path of the <c>.dproj</c> or <c>.groupproj</c> that names the path.</param>
+/// <param name="AFolder">The folder or file as written; empty means the naming file's folder.</param>
+/// <returns>The absolute path without a trailing delimiter.</returns>
 function ResolveProjectFolder( const ADprojFile, AFolder: string ): string;
 begin
 
@@ -463,6 +474,10 @@ begin
 
   var sFolder := ResolveDprojProperty( ADprojText, 'DCC_DcuOutput', AConfig, APlatform );
 
+  // With no DCU folder the compiler writes each .dcu beside its unit's source, which may be a folder another such
+  // project compiles too ( a shared unit ): only one of them may build at a time.
+  if sFolder = '' then Exit( DCU_BESIDE_SOURCES_KEY );
+
   Result := UpperCase( ResolveProjectFolder( ADprojFile, sFolder ) );
 
 end;
@@ -528,15 +543,15 @@ begin
 
     // Dependencies the group declares.
     ParseGroupProjects( AGroupText, saGroupProjects, saGroupDependencies );
-    var sGroupDir := ExtractFilePath( AGroupFile );
     for var iI := 0 to High( saGroupProjects ) do
     begin
       var iProject: Integer;
-      if not oByFile.TryGetValue( UpperCase( ExpandFileName( sGroupDir + saGroupProjects[ iI ] ) ), iProject ) then Continue;
+      // A member on another drive is written as an absolute path: resolve it as such, never under the group folder.
+      if not oByFile.TryGetValue( UpperCase( ResolveProjectFolder( AGroupFile, saGroupProjects[ iI ] ) ), iProject ) then Continue;
       for var sDependency in saGroupDependencies[ iI ] do
       begin
         var iDependency: Integer;
-        if oByFile.TryGetValue( UpperCase( ExpandFileName( sGroupDir + sDependency ) ), iDependency ) and
+        if oByFile.TryGetValue( UpperCase( ResolveProjectFolder( AGroupFile, sDependency ) ), iDependency ) and
           ( iDependency <> iProject ) then
           AddUnique( Result[ iProject ].DependsOn, iDependency );
       end;

@@ -1375,24 +1375,40 @@ end;
 
 function TKeybindings.FindDeclaration( EditBuffer: IOTAEditBuffer ): Boolean;
 var
+{$IFDEF CPUX64}
+  I                 : Integer;
+{$ELSE}
   DataModule        : TDataModule;
+{$ENDIF CPUX64}
   FindDecl          : TComponent;
   EditCtrl          : TWinControl;
 begin
   Result            := False;
+  FindDecl          := nil;
+{$IFDEF CPUX64}
+  // The 64-bit coreide does not export EditorActionLists, and reading the delayed import read the delay-load
+  // stub's code as a data module ( an access violation on Ctrl+Alt+PgUp ).  Find the action by name among the
+  // IDE's data modules instead; when it is not there the key is left to the IDE.
+  for I := 0 to Screen.DataModuleCount - 1 do
+  begin
+    FindDecl        := Screen.DataModules[ I ].FindComponent( 'FindDeclaration' );
+    if FindDecl is TAction then
+      Break;
+    FindDecl        := nil;
+  end;
+{$ELSE}
   DataModule        := TDataModule( GetActualAddr( @EditorActionListsPtr )^ );
   if DataModule <> nil then
-  begin
     FindDecl        := DataModule.FindComponent( 'FindDeclaration' );
-    if FindDecl is TAction then
+{$ENDIF CPUX64}
+  if FindDecl is TAction then
+  begin
+    EditCtrl        := Screen.ActiveControl;
+    if ( EditCtrl <> nil ) and ( EditCtrl.Name = 'Editor' ) and EditCtrl.ClassNameIs( 'TEditControl' ) then
     begin
-      EditCtrl      := Screen.ActiveControl;
-      if ( EditCtrl <> nil ) and ( EditCtrl.Name = 'Editor' ) and EditCtrl.ClassNameIs( 'TEditControl' ) then
-      begin
-        TAction( FindDecl ).ActionList.Tag := NativeInt( EditCtrl );
-        TAction( FindDecl ).Execute;
-        Result      := True;
-      end;
+      TAction( FindDecl ).ActionList.Tag := NativeInt( EditCtrl );
+      TAction( FindDecl ).Execute;
+      Result        := True;
     end;
   end;
 end;
