@@ -385,9 +385,46 @@ begin
     oInterfaceRoutines.Duplicates := dupIgnore;
 
     PrevTokenKind   := tkNone;
+    // Where we are in a class header just read: 0 none, 1 after "= class", 2 inside its ancestor list,
+    // 3 after the ancestor list.
+    var iClassHead  := 0;
 
     while NextCodeToken( oLexer, Token ) do
     begin
+      // A class declared with no body ( "= class;", "= class of TFoo;", "= class( Exception );" ) has no "end"
+      // to close it: leave the class state at once, or the next class's name is never taken.
+      if iClassHead > 0 then
+      begin
+        var bNoBody := False;
+        case iClassHead of
+          1:
+            if Token.Kind in [ tkSemicolon, tkI_of ] then
+              bNoBody := True
+            else if Token.Kind = tkLParan then
+              iClassHead := 2
+            else if not ( Token.Kind in [ tkI_abstract, tkI_sealed ] ) then
+              iClassHead := 0;
+          2:
+            if Token.Kind = tkRParan then
+              iClassHead := 3;
+          3:
+            begin
+              bNoBody := Token.Kind = tkSemicolon;
+              iClassHead := 0;
+            end;
+        end;
+
+        if bNoBody then
+        begin
+          iClassHead := 0;
+          InClass   := False;
+          InPrivate := False;
+          InProtected := False;
+          InPublic  := False;
+          InPublished := False;
+        end;
+      end;
+
       // Track section
       if Token.Kind = tkI_implementation then
       begin
@@ -424,6 +461,7 @@ begin
           InProtected := False;
           InPublic  := False;
           InPublished := False;
+          iClassHead := 1;
         end;
       end
       else if Token.Kind = tkI_record then
@@ -670,7 +708,7 @@ begin
           else if InPublished then
             oSymbol.Scope := 'published'
           else
-            oSymbol.Scope := 'private';
+            oSymbol.Scope := 'public'; // the default section before any visibility keyword is public ( published under {$M+} )
 
           oSymbol.ClassName := CurrentClassName;
         end

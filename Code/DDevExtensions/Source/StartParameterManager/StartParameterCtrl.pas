@@ -570,7 +570,9 @@ var
   MenuItem          : TMenuItem;
 begin
   PopupMenu.Items.Clear;
-  Reload;
+  // Not a bare Reload: a .params file changed on disk frees every TStartParam, and Items.Objects[] would then
+  // point at freed objects ( the hint and copy read them ).  UpdateStartParameters reloads and rebuilds the list.
+  UpdateStartParameters( nil );
   if ( FActiveParams <> nil ) and ( FActiveParams.Project <> nil ) then
   begin
     ProjectBaseDir  := FActiveParams.Project.FileName;
@@ -589,19 +591,10 @@ begin
 end;
 
 procedure TStartParameterControl.DropDown;
-var
-  MinWidth, W       : Integer;
-  I                 : Integer;
 begin
-  Reload;
-  MinWidth          := Width;
-  for I := 0 to Items.Count - 1 do
-  begin
-    W               := Canvas.TextWidth( Items[ I ] ) + 8;
-    if MinWidth < W then
-      MinWidth      := W;
-  end;
-  SendMessage( Handle, CB_SETDROPPEDWIDTH, MinWidth, 0 );
+  // Not a bare Reload: a .params file changed on disk frees every TStartParam, and the list picked from would
+  // hold freed objects.  UpdateStartParameters reloads, rebuilds the list and sets the drop-down width.
+  UpdateStartParameters( nil );
   inherited DropDown;
 end;
 

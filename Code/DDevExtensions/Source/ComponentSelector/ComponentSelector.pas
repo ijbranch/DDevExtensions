@@ -347,7 +347,6 @@ begin
     FEdit.CheckBoxPaletteSort.Checked := True;
     FEdit.ListBox.OnClick := ClickItem;
     FEdit.OnBeforeDropDown := BeforeDropDown;
-    FEdit.OnOptionsChanged := OptionsChanged;
 
     FTimerFilterUpdate := TTimer.Create( Self );
     FTimerFilterUpdate.Enabled := False;
@@ -355,6 +354,9 @@ begin
     FTimerFilterUpdate.OnTimer := TimerFilterUpdateTimer;
 
     LoadToolbarConfig;
+    // Only after the load: setting a check box from the registry fires its OnClick, and OptionsChanged would
+    // save the defaults ( hotkey 0 included ) over the values still to be read.  The list is built at drop-down.
+    FEdit.OnOptionsChanged := OptionsChanged;
   end;
 end;
 

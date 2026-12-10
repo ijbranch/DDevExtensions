@@ -71,6 +71,21 @@ type
     /// <summary>Proves a routine declared with an &amp; escape (<c>&amp;Sample</c>) is matched by its unescaped call.</summary>
     [ Test ]
     procedure TestEscapedNameMatchesPlainCall;
+    /// <summary>
+    /// Proves a method declared in a class's default section ( before any visibility keyword, which is public )
+    /// and called only from another unit is not reported.  It used to be scoped private, so only a call in its
+    /// own unit counted.
+    /// </summary>
+    [ Test ]
+    procedure TestDefaultSectionMethodUsedFromOtherUnitIsNotReported;
+    /// <summary>
+    /// Proves members of a class declared after a class without a body ( <c>EFoo = class( Exception );</c>,
+    /// the forward <c>TFwd = class;</c> or the metaclass <c>TFwdClass = class of TObject;</c> ) are reported
+    /// under their own class name.  The class state used to stay on after a declaration with no body, so the
+    /// next class's name was never taken and its unused method was reported as <c>EFoo.Unused</c>.
+    /// </summary>
+    [ Test ]
+    procedure TestMembersAfterBodylessClassKeepTheirClassName;
   end;
 
 implementation
@@ -404,6 +419,65 @@ begin
     '  &Other;' + CRLF +
     'end.';
   Assert.AreEqual( '', DeadNames( [ 'C:\p\EscUnit.pas', sUnit ] ), '&Sample is called as Sample, Other as &Other' );
+end;
+
+procedure TTestDeadCodeCore.TestDefaultSectionMethodUsedFromOtherUnitIsNotReported;
+begin
+  var sUnitA        :=
+    'unit UnitA;' + CRLF +
+    'interface' + CRLF +
+    'type' + CRLF +
+    '  TFoo = class' + CRLF +
+    '    procedure Bar;' + CRLF +
+    '  end;' + CRLF +
+    'implementation' + CRLF +
+    'procedure TFoo.Bar;' + CRLF +
+    'begin' + CRLF +
+    'end;' + CRLF +
+    'end.';
+  var sUnitB        :=
+    'unit UnitB;' + CRLF +
+    'interface' + CRLF +
+    'implementation' + CRLF +
+    'uses UnitA;' + CRLF +
+    'initialization' + CRLF +
+    '  TFoo.Create.Bar;' + CRLF +
+    'end.';
+
+  Assert.AreEqual( '', DeadNames( [ 'C:\p\UnitA.pas', sUnitA, 'C:\p\UnitB.pas', sUnitB ] ),
+    'TFoo.Bar is public by default and called from UnitB, so nothing is dead' );
+end;
+
+procedure TTestDeadCodeCore.TestMembersAfterBodylessClassKeepTheirClassName;
+begin
+  for var sBodyless in [ '  EFoo = class( Exception );', '  TFwd = class;', '  TFwdClass = class of TObject;' ] do
+  begin
+    var sUnit       :=
+      'unit BodyUnit;' + CRLF +
+      'interface' + CRLF +
+      'uses System.SysUtils;' + CRLF +
+      'type' + CRLF +
+      sBodyless + CRLF +
+      '  TThing = class' + CRLF +
+      '  private' + CRLF +
+      '    procedure Unused;' + CRLF +
+      '  public' + CRLF +
+      '    procedure Run;' + CRLF +
+      '  end;' + CRLF +
+      'implementation' + CRLF +
+      'procedure TThing.Unused;' + CRLF +
+      'begin' + CRLF +
+      'end;' + CRLF +
+      'procedure TThing.Run;' + CRLF +
+      'begin' + CRLF +
+      'end;' + CRLF +
+      'initialization' + CRLF +
+      '  TThing.Create.Run;' + CRLF +
+      'end.';
+
+    Assert.AreEqual( 'TThing.Unused', DeadNames( [ 'C:\p\BodyUnit.pas', sUnit ] ), False,
+      'only TThing.Unused is dead, reported under its own class, after: ' + Trim( sBodyless ) );
+  end;
 end;
 
 initialization

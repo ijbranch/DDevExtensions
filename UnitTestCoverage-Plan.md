@@ -11,7 +11,7 @@ Living plan for extending automated, IDE-free unit tests across DDevExtensions. 
 | `TestDelphiParserContainers` (DUnitX) | `DelphiParserContainers` (hashtable/list/dictionary) | 5 cases | all pass (`TestHashtableCaseSensitive` found the defect below) |
 | `TestDelphiExpr` (DUnitX) | `DelphiExpr` (arithmetic/boolean nodes + parser, integer/float comparison) | 6 cases | green |
 | `TestDelphiPreproc` (DUnitX) | `DelphiPreproc` ($IFDEF/$IFNDEF/$ELSE/$ELSEIF/$IFOPT/nested/$DEFINE) | 9 cases | green |
-| `TestDelphiDesignerParser` (DUnitX) | `DelphiDesignerParser` (`ParseError` on a bad `{$IF}` or locked include) | 3 cases | green |
+| `TestDelphiDesignerParser` (DUnitX) | `DelphiDesignerParser` (`ParseError` on a bad `{$IF}` or locked include, package clauses at end of input) | 5 cases | green |
 | `TestUnitMetrics` (DUnitX) | `UnitMetrics` (LOC + cyclomatic complexity) | 4 cases | green |
 | `TestProjectGroupSorter` (DUnitX) | `ProjectGroupSorterCore` (`.groupproj` sort: ItemGroup + Targets + CallTargets, `DependsOnTargets`, sanitised names, line breaks) | 17 cases | green |
 | `TestPathCompactor` (DUnitX) | `PathCompactorCore` (macro expansion, stored-space scoring, naming, hygiene, unticked variables, divergent names, relative entries) | 30 cases | green |
@@ -19,7 +19,7 @@ Living plan for extending automated, IDE-free unit tests across DDevExtensions. 
 | `TestUsesClauseManagerCore` (DUnitX) | `UsesClauseManagerCore` (exports DB, identifier usage, placement + entry-by-entry rewrite) | 50 cases | green |
 | `TestDecirculariserCore` (DUnitX) | `DecirculariserCore` (SCC detection, fragile/benign classification, edge symbol attribution, start-up code, `RemoveUsesEntry`) | 43 cases | green |
 | `TestMethodSeparatorsCore` (DUnitX) | `MethodSeparatorsCore` (separator scan, colour rules, paint throttle) | 25 cases | green |
-| `TestDeadCodeCore` (DUnitX) | `DeadCodeCore` (cross-unit references, methods, RTTI members) | 11 cases | green |
+| `TestDeadCodeCore` (DUnitX) | `DeadCodeCore` (cross-unit references, methods, RTTI members, default section, bodyless classes) | 13 cases | green |
 | `TestUnreachableCodeCore` (DUnitX) | `UnreachableCodeCore` (conditional terminators, directives, predefined symbols) | 14 cases | green |
 | `TestUnusedUnitCore` (DUnitX) | `UnusedUnitCore` (errs on "used": start-up code, helpers, conditionals) | 15 cases | green |
 | `TestTodoAggregatorCore` (DUnitX) | `TodoAggregatorCore` (tag recognition) | 7 cases | green |
@@ -37,7 +37,7 @@ Living plan for extending automated, IDE-free unit tests across DDevExtensions. 
 | `TestHooking` (DUnitX) | `Hooking` (ModRM/SIB lengths, `CodeRestore` guard, full-replace install/remove, patch bytes) | 6 cases | green |
 | `TestImportHooking` (DUnitX) | `ImportHooking` (redirect, restore by `Unhook` and by freeing the list, failure reporting) | 3 cases | green |
 
-**Suite total (2026-11-28): 493 tests on Win64**, all passing ( 389 on 2026-11-09; since then Parallel Build All, the DFM parser fixes, `gllDfmCompare`, `DfmLinkGuardCore` and `DfmLinkCheck` ).
+**Suite total (2026-12-10): 497 tests on Win64**, all passing ( 493 on 2026-11-28; 389 on 2026-11-09; since then Parallel Build All, the DFM parser fixes, `gllDfmCompare`, `DfmLinkGuardCore` and `DfmLinkCheck` ).
 
 **Tier 1 complete; Tier 2 = `UnitMetrics` only** (Tier 3 partly done on 2026-11-09, see below).  **Defect found and fixed (2026-10-21):** the Shared parser units tested `COMPILER6_UP` / `COMPILER10_UP` / `COMPILER12_UP`, but `Shared/PascalParser/DelphiParser.inc` is empty and neither the product `.dproj` nor `DDevExtUnitTestsDUnitX.dproj` defines them (the `.dpr`'s `{$I DelphiExtension.inc}` does not reach separately compiled units).  The retired console project defined them at Base level, which hid this: its claim to match the main projects was wrong.  So `THashtable.Create( True, ... )` raises its Delphi-5 assertion and ignores `CaseSensitive`, and `DelphiLexer`'s UTF-8/UTF-16/UCS-4 BOM decoding is compiled out.  Fixed the same day by resolving the conditionals to their modern branches ( see `CHANGELOG.md` ); the test is green. The other Tier 2 candidates turned out to be IDE/VCL-entangled and were moved to Tier 3 (see below).
 

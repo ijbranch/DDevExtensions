@@ -1605,8 +1605,12 @@ begin
 
     if ModuleType = mtPackage then
     begin
-      while ( Look <> nil ) and ( Look.Kind <> tkI_requires ) do
-        Next;
+      // Next is False at end of input, where Look stays on the last token: stop there, or a package with no
+      // requires clause loops for ever.  Stop at contains too: requires is optional, and searching past contains
+      // would lose the contained units.
+      while ( Look <> nil ) and not ( Look.Kind in [ tkI_requires, tkI_contains ] ) do
+        if not Next then
+          Break;
       if ( Look <> nil ) and ( Look.Kind = tkI_requires ) then
       begin
         ParseUses( FRequires );
@@ -1615,7 +1619,8 @@ begin
       end;
 
       while ( Look <> nil ) and ( Look.Kind <> tkI_contains ) do
-        Next;
+        if not Next then
+          Break;
       if ( Look <> nil ) and ( Look.Kind = tkI_contains ) then
       begin
         ParseUses( FContains );

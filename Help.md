@@ -1,6 +1,6 @@
 # DDevExtensions Help Guide
 
-Version 3.25.17 | Comprehensive Feature Reference
+Version 3.26.20 | Comprehensive Feature Reference
 
 ---
 

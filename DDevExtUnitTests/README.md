@@ -19,8 +19,8 @@ VCL and the IDE so they can be tested outside it.
 | `TestDelphiParserContainersDUnitX.pas` | `DelphiParserContainers` - hashtable, lists, dictionary | 5 |
 | `TestDelphiExprDUnitX.pas` | `DelphiExpr` - `$IF` expression nodes and parser | 6 |
 | `TestDelphiPreprocDUnitX.pas` | `DelphiPreproc` - conditional branch selection | 9 |
-| `TestDelphiDesignerParserDUnitX.pas` | `DelphiDesignerParser` - `ParseError` reporting | 3 |
-| `TestDeadCodeCoreDUnitX.pas` | `DeadCodeCore` - Dead Code Detector analysis | 11 |
+| `TestDelphiDesignerParserDUnitX.pas` | `DelphiDesignerParser` - `ParseError` reporting, package clauses at end of input | 5 |
+| `TestDeadCodeCoreDUnitX.pas` | `DeadCodeCore` - Dead Code Detector analysis | 13 |
 | `TestUnreachableCodeCoreDUnitX.pas` | `UnreachableCodeCore` - Unreachable Code Detector scan | 14 |
 | `TestUnusedUnitCoreDUnitX.pas` | `UnusedUnitCore` - Unused Unit Detector analysis | 15 |
 | `TestUnitMetricsDUnitX.pas` | `UnitMetrics` - LOC and cyclomatic complexity | 4 |
@@ -40,7 +40,7 @@ VCL and the IDE so they can be tested outside it.
 | `TestImportHookingDUnitX.pas` | `ImportHooking` - import redirection and restoration | 3 |
 | `TestParallelBuildCoreDUnitX.pas` | `ParallelBuildCore` - `.dproj` resolution, build plan and schedule, command lines, EurekaLog rules | 42 |
 | `TestParallelBuildRunnerDUnitX.pas` | `ParallelBuildRunner` - real processes, co-ordinator, cancel | 29 |
-| | **Total** | **493 on Win64 ( 2026-11-28 )** |
+| | **Total** | **497 on Win64 ( 2026-12-10 )** |
 
 Some of these units are not RTL-only cores (`VirtTreeHandler`, `FrmExcelExport`, `Hooking`, `ImportHooking`, `FileWatcher`):
 the fixtures test them in-process without the IDE.
@@ -188,7 +188,7 @@ This copies 5 production DFM files from `E:\DBiWorkflow Development` to `TestDat
 
 ## Test Results
 
-**✅ All 41 DFM-parser tests passing** (493 tests across the whole suite on Win64, all passing, 2026-11-28):
+**✅ All 41 DFM-parser tests passing** (497 tests across the whole suite on Win64, all passing, 2026-12-10):
 - Synthetic test cases covering all DFM features
 - Real-world production DFM files from DBiWorkflow (5 files, 67 KB total)
 

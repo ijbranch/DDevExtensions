@@ -37,6 +37,19 @@ type
     /// </summary>
     [ Test ]
     procedure TestLockedIncludeSetsParseError;
+    /// <summary>
+    /// Proves a package with no <c>requires</c> clause, and one with <c>requires</c> but no <c>contains</c>,
+    /// parse to the end instead of hanging: the searches for those clauses looped for ever at end of input,
+    /// which hung the IDE when the File Selector parsed such a buffer.
+    /// </summary>
+    [ Test ]
+    procedure TestPackageWithoutRequiresOrContainsDoesNotHang;
+    /// <summary>
+    /// Proves a package with a <c>contains</c> clause and no <c>requires</c> clause still has its contained units
+    /// read: the search for <c>requires</c> must not run past <c>contains</c> to the end of the input.
+    /// </summary>
+    [ Test ]
+    procedure TestPackageWithoutRequiresKeepsContains;
   end;
 
 implementation
@@ -127,6 +140,47 @@ begin
     end;
   finally
     TDirectory.Delete( sDir, True );
+  end;
+end;
+
+/// <summary>Parses the source's uses clauses on a worker thread and reports whether the parse ended within five seconds.</summary>
+/// <param name="ASource">The package source to parse.</param>
+/// <returns>True when the parse finished; False when it was still running ( the thread and parser are then left alive ).</returns>
+function ParsesWithinTimeLimit( const ASource: string ): Boolean;
+begin
+  var oParser       := TDesignerParser.Create( 'C:\p\P.pas', UTF8String( ASource ) );
+  var oThread       := TThread.CreateAnonymousThread(
+    procedure
+    begin
+      oParser.ParseUsesOnly;
+    end );
+  oThread.FreeOnTerminate := False;
+  oThread.Start;
+  Result            := WaitForSingleObject( oThread.Handle, 5000 ) = WAIT_OBJECT_0;
+  if Result then
+  begin
+    oThread.Free;
+    oParser.Free;
+  end;
+end;
+
+procedure TTestDelphiDesignerParser.TestPackageWithoutRequiresOrContainsDoesNotHang;
+begin
+  Assert.IsTrue( ParsesWithinTimeLimit( 'package P;' + CRLF + 'end.' ), 'a package with no requires clause' );
+  Assert.IsTrue( ParsesWithinTimeLimit( 'package P;' + CRLF + 'requires rtl;' + CRLF + 'end.' ),
+    'a package with requires but no contains clause' );
+end;
+
+procedure TTestDelphiDesignerParser.TestPackageWithoutRequiresKeepsContains;
+begin
+  var oParser       := TDesignerParser.Create( 'C:\p\P.pas',
+    UTF8String( 'package P;' + CRLF + 'contains' + CRLF + '  UnitA in ''UnitA.pas'';' + CRLF + 'end.' ) );
+  try
+    oParser.ParseUsesOnly;
+    Assert.AreEqual<Integer>( 1, oParser.Contains.Count, 'the one contained unit is read' );
+    Assert.AreEqual<Integer>( 0, oParser.Requires.Count, 'there is no requires clause' );
+  finally
+    oParser.Free;
   end;
 end;
 
