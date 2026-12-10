@@ -56,6 +56,13 @@ type
     /// </summary>
     [ Test ]
     procedure TestReadDfmFileDropsByteOrderMark;
+    /// <summary>
+    /// Proves <c>InnerAssignments</c> finds the <c>Name = Value</c> lines of a multi-line value whatever its line ends
+    /// ( CR LF, LF or a lone CR ), and skips a quoted line, so a caller with text not joined by the parser sees every
+    /// collection link ( review 2026-12-10, parser Low #12 ).
+    /// </summary>
+    [ Test ]
+    procedure TestInnerAssignmentsAnyLineEnd;
   end;
 
 implementation
@@ -216,6 +223,18 @@ begin
     Assert.AreEqual( Length( aText ), Length( ReadDfmFile( sFile ) ), 'a file without a mark lost bytes' );
   finally
     TFile.Delete( sFile );
+  end;
+end;
+
+procedure TTestDfmCompare.TestInnerAssignmentsAnyLineEnd;
+begin
+  for var sEnd in TArray<string>.Create( #13#10, #10, #13 ) do
+  begin
+    var aInner      := InnerAssignments( '<' + sEnd + '  item' + sEnd + '    Action = dmMain.actSave' + sEnd +
+      '    ''a = b''' + sEnd + '    Caption = ''Save''' + sEnd + '  end>' );
+    Assert.AreEqual( 2, Integer( Length( aInner ) ), 'line end ending in #' + IntToStr( Ord( sEnd[ Length( sEnd ) ] ) ) );
+    Assert.AreEqual( 'Action', aInner[ 0 ].Key );
+    Assert.AreEqual( 'dmMain.actSave', aInner[ 0 ].Value );
   end;
 end;
 
