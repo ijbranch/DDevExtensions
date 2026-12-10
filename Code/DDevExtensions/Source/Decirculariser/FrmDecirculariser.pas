@@ -358,8 +358,10 @@ begin
         Item.SubItems.Add( IntToStr( Length( Candidate.CrossingSymbols ) ) );
         if Candidate.CanAutoRemove then
           sFix      := 'auto'
-        else if Candidate.Verdict = dcvUnusedEdge then
+        else if ( Candidate.Verdict = dcvUnusedEdge ) and Candidate.TargetHasStartupCode then
           sFix      := 'by hand (start-up code)'
+        else if Candidate.Verdict = dcvUnusedEdge then
+          sFix      := 'by hand (see advice)'
         else
           sFix      := 'by hand';
         Item.SubItems.Add( sFix );

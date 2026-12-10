@@ -122,6 +122,11 @@ type
     /// acyclic.</summary>
     [ Test ]
     procedure TestDottedUnitsFormAGroup;
+    /// <summary>An RTL entry ( <c>System.Types</c> ) is no edge to a project unit of its last part
+    /// ( Types.pas ).  Resolving it on the leaf made a false cycle, judged the RTL entry against the
+    /// wrong unit's exports and offered a genuinely used entry for removal.</summary>
+    [ Test ]
+    procedure TestDottedRtlNameIsNotAProjectUnitOfItsLeaf;
   end;
 
   /// <summary>Start-up code, which decides whether a dead entry may be deleted by a tool.</summary>
@@ -179,9 +184,13 @@ type
     /// <summary>An <c>in '...'</c> entry goes with its path.</summary>
     [ Test ]
     procedure TestEntryWithInPath;
-    /// <summary>A dotted entry is found by its last part, as the analyser names the edge.</summary>
+    /// <summary>A dotted entry is NOT found by its last part: <c>Types</c> must never remove
+    /// <c>System.Types</c>, which the compiler never resolves to a project's Types.pas.</summary>
     [ Test ]
-    procedure TestDottedEntryFoundByLeafName;
+    procedure TestDottedEntryIsNotFoundByLeafName;
+    /// <summary>A dotted entry is found by its full name, which is how the analyser names the edge.</summary>
+    [ Test ]
+    procedure TestDottedEntryFoundByFullName;
     /// <summary>Only the named section is edited: the same name in the other clause is untouched.</summary>
     [ Test ]
     procedure TestOnlyTheNamedSectionIsEdited;
@@ -199,11 +208,68 @@ type
     procedure TestCommentInsideTheDeletionIsRefused;
   end;
 
+  /// <summary>Units a name search cannot judge, which must never be offered for automatic
+  /// removal: the review found each of these reported "dead, auto" while removing the entry broke
+  /// the build or, worse, the program, silently.</summary>
+  [ TestFixture ]
+  TTestDecirculariserMustKeep = class
+  public
+    /// <summary>A helper's methods are called by member name, never by the helper's, so nothing of
+    /// its unit is seen to cross; removing the entry breaks the build or binds another helper.</summary>
+    [ Test ]
+    procedure TestHelperUnitIsNotOffered;
+    /// <summary>An old-style <c>begin ... end.</c> block runs at start-up like an initialization
+    /// section, which HasStartupCode alone did not see: removal would silently drop its registrations.</summary>
+    [ Test ]
+    procedure TestOldStyleInitialisationBlockIsNotOffered;
+    /// <summary>A unit linking a resource ( <c>{$R}</c> ) is needed for it: removal compiles and loses
+    /// the icons, manifest or string tables at run time.</summary>
+    [ Test ]
+    procedure TestResourceLinkingUnitIsNotOffered;
+    /// <summary>A link made in the Object Inspector lives only in the form: its words count, so the
+    /// data module it names is used, not dead.</summary>
+    [ Test ]
+    procedure TestFormWordMakesTheEdgeUsed;
+    /// <summary>A unit whose form could not be read cannot be judged: its dead-looking entry stays
+    /// for the compiler to settle.</summary>
+    [ Test ]
+    procedure TestUnreadableFormIsNotOffered;
+    /// <summary>A unit whose code is in an included file cannot be judged: every edge looks dead.</summary>
+    [ Test ]
+    procedure TestIncludeAfterInterfaceIsNotOffered;
+    /// <summary>Which includes count: a file after <c>interface</c> does, the usual settings include
+    /// before it and the <c>{$I+}</c> switch do not ( else no unit of this project could be judged ).</summary>
+    [ Test ]
+    procedure TestIncludesFileAfterInterface;
+  end;
+
+  /// <summary><c>UsesEditBetween</c>: the one span that turns the old text into the new, which the
+  /// plug-in replays so the rest of the buffer is left alone.</summary>
+  [ TestFixture ]
+  TTestUsesEditBetween = class
+  public
+    /// <summary>A removal inside the text is that removal and nothing more.</summary>
+    [ Test ]
+    procedure TestRemovalIsTheOnlySpan;
+    /// <summary>Equal texts give an empty edit.</summary>
+    [ Test ]
+    procedure TestEqualTextsGiveNoEdit;
+    /// <summary>A span never starts inside a character: é and è share their lead byte.</summary>
+    [ Test ]
+    procedure TestSpanDoesNotSplitACharacter;
+    /// <summary>A removal that repeats the text after it ( "aa" to "a" ) still replays to the new text.</summary>
+    [ Test ]
+    procedure TestRepeatedTextReplaysExactly;
+    /// <summary>A span never ends inside a character either: é and ĩ share their second byte.</summary>
+    [ Test ]
+    procedure TestSpanEndDoesNotSplitACharacter;
+  end;
+
 implementation
 
 uses
   System.SysUtils, System.Classes,
-  UsesClauseManagerCore, DecirculariserCore;
+  UsesClauseManagerCore, DecirculariserCore, UnusedUnitCore;
 
 { ---------------------------------------------------------------------------
   Helpers
@@ -739,6 +805,23 @@ begin
   end;
 end;
 
+procedure TTestDecirculariserDottedNames.TestDottedRtlNameIsNotAProjectUnitOfItsLeaf;
+var
+  D                 : TDecirculariser;
+begin
+  D                 := TDecirculariser.Create;
+  try
+    D.AddUnit( 'Alpha', Src( [
+          'unit Alpha;', 'interface', 'procedure AlphaThing;', 'implementation', 'uses System.Types;', 'end.' ] ) );
+    D.AddUnit( 'Types', Src( [
+          'unit Types;', 'interface', 'procedure TypesThing;', 'implementation', 'uses Alpha;', 'end.' ] ) );
+    D.Analyse;
+    Assert.AreEqual<Integer>( 0, Length( D.Groups ), 'System.Types is the RTL unit, not the project''s Types' );
+  finally
+    D.Free;
+  end;
+end;
+
 { TTestDecirculariserStartupCode }
 
 procedure TTestDecirculariserStartupCode.TestInitializationSectionCounts;
@@ -908,10 +991,16 @@ begin
     [ 'unit U;', 'interface', 'implementation', 'uses B;', 'end.' ] );
 end;
 
-procedure TTestRemoveUsesEntry.TestDottedEntryFoundByLeafName;
+procedure TTestRemoveUsesEntry.TestDottedEntryIsNotFoundByLeafName;
+begin
+  CheckRefused( [ 'unit U;', 'interface', 'implementation', 'uses System.Types, App.Beta;', 'end.' ],
+    'Types', usImplementation );
+end;
+
+procedure TTestRemoveUsesEntry.TestDottedEntryFoundByFullName;
 begin
   CheckRemoved( [ 'unit U;', 'interface', 'implementation', 'uses App.Alpha, App.Beta;', 'end.' ],
-    'Alpha', usImplementation,
+    'App.Alpha', usImplementation,
     [ 'unit U;', 'interface', 'implementation', 'uses App.Beta;', 'end.' ] );
 end;
 
@@ -946,6 +1035,172 @@ begin
     'B', usImplementation );
 end;
 
+{ TTestDecirculariserMustKeep }
+
+/// <summary>Alpha's implementation uses Beta and names nothing of it; Beta's interface uses Alpha.</summary>
+/// <param name="ABetaInterface">Lines added to Beta's interface.</param>
+/// <param name="ABetaTail">Lines added after Beta's <c>implementation</c>.</param>
+/// <param name="AAlphaExtra">Lines added after Alpha's <c>implementation</c> uses clause.</param>
+/// <param name="AAlphaForm">Alpha's form text.</param>
+/// <param name="AAlphaFormReadable">Whether Alpha's form could be read.</param>
+/// <returns>The analysed set; the caller frees it.</returns>
+function MustKeepPair( const ABetaInterface, ABetaTail, AAlphaExtra: array of string; const AAlphaForm: string;
+  AAlphaFormReadable: Boolean ): TDecirculariser;
+var
+  Lines             : TArray<string>;
+  I                 : Integer;
+begin
+  Result            := TDecirculariser.Create;
+  Lines             := [ 'unit Alpha;', 'interface', 'procedure AlphaThing;', 'implementation', 'uses Beta;' ];
+  for I := Low( AAlphaExtra ) to High( AAlphaExtra ) do
+    Lines           := Lines + [ AAlphaExtra[ I ] ];
+  Result.AddUnit( 'Alpha', Src( Lines + [ 'end.' ] ), AAlphaForm, AAlphaFormReadable );
+  Lines             := [ 'unit Beta;', 'interface', 'uses Alpha;', 'procedure BetaThing;' ];
+  for I := Low( ABetaInterface ) to High( ABetaInterface ) do
+    Lines           := Lines + [ ABetaInterface[ I ] ];
+  Lines             := Lines + [ 'implementation' ];
+  for I := Low( ABetaTail ) to High( ABetaTail ) do
+    Lines           := Lines + [ ABetaTail[ I ] ];
+  Result.AddUnit( 'Beta', Src( Lines + [ 'end.' ] ) );
+  Result.Analyse;
+end;
+
+/// <summary>Asserts Alpha -&gt; Beta is dead but not offered, and the advice says why.</summary>
+/// <param name="D">The analysed set; freed here.</param>
+/// <param name="AWhy">Text the advice must hold.</param>
+procedure CheckDeadButKept( D: TDecirculariser; const AWhy: string );
+var
+  C                 : TDcBreakCandidate;
+begin
+  try
+    C               := CandidateFor( GroupWith( D.Groups, 'Alpha' ), 'Alpha', 'Beta' );
+    Assert.AreEqual<TDcVerdict>( dcvUnusedEdge, C.Verdict, 'no name of Beta is seen in Alpha' );
+    Assert.IsFalse( C.CanAutoRemove, 'but it is not for a tool to delete' );
+    Assert.IsTrue( Pos( AWhy, C.Advice ) > 0, 'the advice says why: ' + C.Advice );
+  finally
+    D.Free;
+  end;
+end;
+
+procedure TTestDecirculariserMustKeep.TestHelperUnitIsNotOffered;
+begin
+  CheckDeadButKept( MustKeepPair( [ 'type', '  TIntHelper = record helper for Integer', '    function Twice: Integer;',
+        '  end;' ], [ 'function TIntHelper.Twice: Integer;', 'begin', '  Result := Self * 2;', 'end;' ], [ ], '', True ),
+    'helper' );
+end;
+
+procedure TTestDecirculariserMustKeep.TestOldStyleInitialisationBlockIsNotOffered;
+begin
+  CheckDeadButKept( MustKeepPair( [ ], [ 'procedure BetaThing;', 'begin', 'end;', 'begin', '  BetaThing;' ], [ ], '', True ),
+    'begin ... end.' );
+end;
+
+procedure TTestDecirculariserMustKeep.TestResourceLinkingUnitIsNotOffered;
+begin
+  CheckDeadButKept( MustKeepPair( [ ], [ '{$R Beta.res}' ], [ ], '', True ), 'resource' );
+end;
+
+procedure TTestDecirculariserMustKeep.TestFormWordMakesTheEdgeUsed;
+var
+  D                 : TDecirculariser;
+  C                 : TDcBreakCandidate;
+begin
+  D                 := MustKeepPair( [ ], [ ], [ ], 'object Form1: TForm1' + sLineBreak + '  Link = BetaThing' +
+    sLineBreak + 'end', True );
+  try
+    C               := CandidateFor( GroupWith( D.Groups, 'Alpha' ), 'Alpha', 'Beta' );
+    Assert.AreEqual<TDcVerdict>( dcvFewSymbols, C.Verdict, 'the form names BetaThing' );
+    Assert.AreEqual<Integer>( 1, Length( C.CrossingSymbols ) );
+    Assert.AreEqual( 'BetaThing', C.CrossingSymbols[ 0 ] );
+    Assert.IsFalse( C.CanAutoRemove );
+  finally
+    D.Free;
+  end;
+end;
+
+procedure TTestDecirculariserMustKeep.TestUnreadableFormIsNotOffered;
+begin
+  CheckDeadButKept( MustKeepPair( [ ], [ ], [ ], '', False ), 'could not be read' );
+end;
+
+procedure TTestDecirculariserMustKeep.TestIncludeAfterInterfaceIsNotOffered;
+begin
+  CheckDeadButKept( MustKeepPair( [ ], [ ], [ '{$I AlphaCode.inc}' ], '', True ), 'includes a file' );
+end;
+
+procedure TTestDecirculariserMustKeep.TestIncludesFileAfterInterface;
+begin
+  Assert.IsTrue( IncludesFileAfterInterface( 'unit A; interface implementation {$I Code.inc} end.' ), '{$I file}' );
+  Assert.IsTrue( IncludesFileAfterInterface( 'unit A; interface {$INCLUDE Decls.inc} implementation end.' ),
+    '{$INCLUDE file}' );
+  Assert.IsFalse( IncludesFileAfterInterface( 'unit A; {$I Settings.inc} interface implementation end.' ),
+    'a settings include before interface' );
+  Assert.IsFalse( IncludesFileAfterInterface( 'unit A; interface implementation {$I+} {$I-} end.' ),
+    'the I/O checking switch' );
+end;
+
+{ TTestUsesEditBetween }
+
+/// <summary>Replays an edit on the old text, as the plug-in's writer does.</summary>
+/// <param name="AOld">The old text.</param>
+/// <param name="AEdit">The edit.</param>
+/// <returns>The text the writer would leave.</returns>
+function Replay( const AOld: UTF8String; const AEdit: TUsesEdit ): UTF8String;
+begin
+  Result            := Copy( AOld, 1, AEdit.Offset ) + AEdit.Text + Copy( AOld, AEdit.Offset + AEdit.DeleteCount + 1, MaxInt );
+end;
+
+procedure TTestUsesEditBetween.TestRemovalIsTheOnlySpan;
+var
+  E                 : TUsesEdit;
+begin
+  E                 := UsesEditBetween( 'uses A, Bee, C;', 'uses A, C;' );
+  Assert.AreEqual<Integer>( 8, E.Offset, 'after "uses A, "' );
+  Assert.AreEqual<Integer>( 5, E.DeleteCount, '"Bee, " goes' );
+  Assert.AreEqual( '', string( E.Text ) );
+end;
+
+procedure TTestUsesEditBetween.TestEqualTextsGiveNoEdit;
+var
+  E                 : TUsesEdit;
+begin
+  E                 := UsesEditBetween( 'uses A;', 'uses A;' );
+  Assert.AreEqual<Integer>( 0, E.DeleteCount );
+  Assert.AreEqual( '', string( E.Text ) );
+end;
+
+procedure TTestUsesEditBetween.TestSpanDoesNotSplitACharacter;
+var
+  sOld, sNew        : UTF8String;
+  E                 : TUsesEdit;
+begin
+  sOld              := UTF8Encode( 'a' + #$00E9 + 'z' );
+  sNew              := UTF8Encode( 'a' + #$00E8 + 'z' );
+  E                 := UsesEditBetween( sOld, sNew );
+  Assert.AreEqual<Integer>( 1, E.Offset, 'starts at the character, not at its second byte' );
+  Assert.AreEqual<Integer>( 2, E.DeleteCount, 'the whole two-byte character' );
+  Assert.AreEqual( string( sNew ), string( Replay( sOld, E ) ) );
+end;
+
+procedure TTestUsesEditBetween.TestSpanEndDoesNotSplitACharacter;
+var
+  sOld, sNew        : UTF8String;
+  E                 : TUsesEdit;
+begin
+  sOld              := UTF8Encode( 'a' + #$00E9 + 'z' ); // C3 A9
+  sNew              := UTF8Encode( 'a' + #$0129 + 'z' ); // C4 A9
+  E                 := UsesEditBetween( sOld, sNew );
+  Assert.AreEqual<Integer>( 1, E.Offset );
+  Assert.AreEqual<Integer>( 2, E.DeleteCount, 'the whole character, not just its lead byte' );
+  Assert.AreEqual<Integer>( 2, Length( E.Text ), 'and the whole new character' );
+end;
+
+procedure TTestUsesEditBetween.TestRepeatedTextReplaysExactly;
+begin
+  Assert.AreEqual( 'a', string( Replay( 'aa', UsesEditBetween( 'aa', 'a' ) ) ) );
+  Assert.AreEqual( 'uses B;', string( Replay( 'uses B, B;', UsesEditBetween( 'uses B, B;', 'uses B;' ) ) ) );
+end;
+
 initialization
   TDUnitX.RegisterTestFixture( TTestDecirculariserGraph );
   TDUnitX.RegisterTestFixture( TTestDecirculariserClassification );
@@ -954,6 +1209,8 @@ initialization
   TDUnitX.RegisterTestFixture( TTestDecirculariserDottedNames );
   TDUnitX.RegisterTestFixture( TTestDecirculariserStartupCode );
   TDUnitX.RegisterTestFixture( TTestRemoveUsesEntry );
+  TDUnitX.RegisterTestFixture( TTestDecirculariserMustKeep );
+  TDUnitX.RegisterTestFixture( TTestUsesEditBetween );
 
 end.
 

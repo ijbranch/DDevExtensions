@@ -18,6 +18,8 @@ This version has been extensively re-worked for Delphi 10.2 and up.  Any identif
 
 **Version history, newest first.** The authoritative per-release detail is in `CHANGELOG.md`; this is the narrative summary.
 
+Version 3.26.31 stops the Decirculariser offering to remove a uses entry it cannot judge: a helper, resource or old-style-initialisation unit, a unit with an included file or an unreadable form, and an RTL entry such as `System.Types` mistaken for a project unit of the same last name.  A form's links now count, and a removal leaves breakpoints and bookmarks alone.
+
 Version 3.26.30 makes the External Mod Monitor load a file written just after the IDE saved it.
 
 Version 3.26.29 has Parallel Build All expand macros such as `$(BDSCOMMONDIR)` in project output folders, as MSBuild does.

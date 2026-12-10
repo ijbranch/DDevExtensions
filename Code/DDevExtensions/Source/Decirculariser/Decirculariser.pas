@@ -102,7 +102,7 @@ var
 implementation
 
 uses
-  UsesClauseManagerCore, ToolsAPIHelpers, IdeUnitSource,
+  UsesClauseManagerCore, ToolsAPIHelpers, IdeUnitSource, DfmPasConsistencyCore,
   FrmDecirculariser, FrmeOptionPageDecirculariser;
 
 function AddProjectUnits( const AProject: IOTAProject; AAnalyser: TDecirculariser;
@@ -110,6 +110,9 @@ function AddProjectUnits( const AProject: IOTAProject; AAnalyser: TDecircularise
 var
   sUnit             : string;
   Source            : UTF8String;
+  DfmBytes          : TBytes;
+  sFormText         : string;
+  bFormReadable     : Boolean;
 begin
   Result            := 0;
   if ( AProject = nil ) then
@@ -126,10 +129,30 @@ begin
       CheckProjectUnchanged( Identity );
     end;
 
-    { An open unit is read from the editor, so the analysis sees what the user sees. }
+    { An open unit is read from the editor, so the analysis sees what the user sees, and is what a
+      removal edits.  ReadFormUnit gives the form ( the open designer's, else the .dfm ); its .pas
+      half is not used, because with the unit open as code but its designer not loaded it is the
+      disk copy, not the buffer.  The form's words count as references: the designer adds a data
+      module to a form's uses clause for a link its code never names. }
+    sFormText       := '';
+    bFormReadable   := True;
     try
       if ( not ReadUnitSource( sFile, Source ) ) then
         Continue;
+      var FormPasHalf: UTF8String;
+      if ReadFormUnit( sFile, FormPasHalf, DfmBytes ) then
+      begin
+        try
+          sFormText := DfmBytesToText( DfmBytes );
+        except
+          { A corrupt binary form: what it links to is unknown, so none of the unit's entries is
+            offered for removal. }
+          on EParserError do
+            bFormReadable := False;
+          on EReadError do
+            bFormReadable := False;
+        end;
+      end;
     except
       { One unreadable unit should not cost the whole analysis: a locked or vanished file. }
       on EFOpenError do
@@ -139,7 +162,7 @@ begin
     end;
 
     sUnit           := ChangeFileExt( ExtractFileName( sFile ), '' );
-    AAnalyser.AddUnit( sUnit, Source );
+    AAnalyser.AddUnit( sUnit, Source, sFormText, bFormReadable );
     { Two project units of one name ( in different folders ) cannot both be the edge's file: an
       empty entry marks the name ambiguous, so nothing navigates to or edits the wrong one. }
     var sKnown: string;
@@ -156,7 +179,7 @@ function RemoveDeadEntries( const AFileName: string; const AUnitNames: TArray<st
 var
   Editor            : IOTASourceEditor;
   Buffer            : IOTAEditBuffer;
-  Source, NewSource : UTF8String;
+  Original, Source, NewSource: UTF8String;
   sReason           : string;
   sUnit             : string;
   Writer            : IOTAEditWriter;
@@ -181,7 +204,8 @@ begin
     Exit;
   end;
 
-  Source            := GetEditorSource( Editor );
+  Original          := GetEditorSource( Editor );
+  Source            := Original;
   for sUnit in AUnitNames do
     if RemoveUsesEntry( Source, sUnit, usImplementation, NewSource, sReason ) then
     begin
@@ -194,11 +218,16 @@ begin
   if ( Result = 0 ) then
     Exit;
 
-  { One undoable write of the whole buffer, as the Uses Clause Manager does: Ctrl+Z restores it. }
+  { One undoable write of just the changed span ( every removal is in the one implementation uses
+    clause ), so breakpoints, bookmarks and folding elsewhere in the unit are kept: Ctrl+Z restores it. }
+  var Edit          := UsesEditBetween( Original, Source );
   Writer            := Editor.CreateUndoableWriter;
   try
-    Writer.DeleteTo( MaxInt );
-    Writer.Insert( PAnsiChar( Source ) );
+    Writer.CopyTo( Edit.Offset );
+    if Edit.DeleteCount > 0 then
+      Writer.DeleteTo( Edit.Offset + Edit.DeleteCount );
+    if Edit.Text <> '' then
+      Writer.Insert( PAnsiChar( Edit.Text ) );
   finally
     Writer          := nil;
   end;

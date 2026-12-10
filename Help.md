@@ -2983,7 +2983,14 @@ Recommendation: Keep in interface (interface usage takes priority)
 
 Only rows marked `auto` can be removed: a dead uses entry to a unit with **no start-up code**. A unit with an `initialization` or `finalization` section, or a class constructor or destructor, is `by hand (start-up code)` instead: the entry may be what links that code in or what decides the order it runs in, and removing it still compiles, so nothing would tell you.
 
-Select one or more `auto` rows and click **Remove dead entries...**. Before changing anything the project is analysed again from the current editor buffers, and only entries that are still dead are removed.  Each removal deletes just that entry (its comma, any `in '...'` part, and its line when the line is left empty), and the only entry of a clause takes the whole `uses` clause with it.  An entry is refused, and reported, when the clause holds a compiler directive or a comment lies inside the text to be deleted.
+A dead entry is also `by hand (see advice)`, never `auto`, when a search for names cannot see what the entry is for (the Unused Unit Detector's rule, shared since 3.26.31):
+
+- the target declares a class or record helper or an operator overload (called by member name, never by the unit's names), includes a file, links a resource or object file (`{$R}`, `{$L}`), or ends in an old-style `begin ... end.` block;
+- the unit holding the entry includes a file after `interface` (its code is out of sight), or has a form that could not be read.
+
+A form's words count as references, as in the Unused Unit Detector: a data module linked to a form in the Object Inspector (`DataSource = DM.dsOrders`) is used even when the form's code never names it.  A dotted entry resolves on its full name only: `System.Types` is the RTL's unit, never a project unit called `Types`.
+
+Select one or more `auto` rows and click **Remove dead entries...**. Before changing anything the project is analysed again from the current editor buffers, and only entries that are still dead are removed.  The editor is changed only where the uses clause changed, so breakpoints, bookmarks and folding elsewhere in the unit are kept.  Each removal deletes just that entry (its comma, any `in '...'` part, and its line when the line is left empty), and the only entry of a clause takes the whole `uses` clause with it.  An entry is refused, and reported, when the clause holds a compiler directive or a comment lies inside the text to be deleted.
 
 The changed units are left **modified in the editor and not saved**: compile to confirm, then save, or undo with Ctrl+Z.
 
@@ -2995,7 +3002,7 @@ The changed units are left **modified in the editor and not saved**: compile to 
 #### Limits
 
 - Only the project's own `.pas` units are analysed; the RTL, the VCL and units outside the project are not things you can restructure here.
-- An old-style unit body (`begin ... end.` in place of an `initialization` section) is not recognised as start-up code.
+- A unit-scope name is not applied: an entry `Rules` that the compiler resolves to a project unit `App.Rules` makes no edge, so such a cycle is not found (nothing is wrongly offered for removal).
 
 ---
 

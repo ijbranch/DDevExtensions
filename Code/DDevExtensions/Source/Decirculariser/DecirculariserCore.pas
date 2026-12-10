@@ -117,7 +117,9 @@ type
     /// compiler cannot tell you either has changed.</summary>
     TargetHasStartupCode: Boolean;
     /// <summary>True for the one case a tool may fix by itself: a dead entry
-    /// ( <c>dcvUnusedEdge</c> ) to a unit with no start-up code, which
+    /// ( <c>dcvUnusedEdge</c> ) to a unit with no start-up code that need not be kept for another
+    /// reason ( <c>UnitMustBeKept</c> ), from a unit whose uses can be judged ( no unreadable form,
+    /// no file included after <c>interface</c> ), which
     /// <see cref="RemoveUsesEntry"/> can delete without changing what the program does.</summary>
     CanAutoRemove: Boolean;
     /// <summary>One line saying what to do about it.</summary>
@@ -163,6 +165,20 @@ type
     /// <summary>Lower-case names of the added units that have start-up code
     /// ( <see cref="HasStartupCode"/> ), filled by <see cref="BuildGraph"/>.</summary>
     FStartupUnits: TDictionary<string, Boolean>;
+    /// <summary>Lower-case names of the added units that must be kept whatever use is made of their
+    /// names ( <c>UnitMustBeKept</c>: a helper, an operator, an include file, a linked resource, an
+    /// old-style <c>begin ... end.</c> block ), filled by <see cref="BuildGraph"/>.</summary>
+    FMustKeepUnits: TDictionary<string, Boolean>;
+    /// <summary>Text of each added unit's form, keyed by lower-case unit name; a unit without a
+    /// form has no entry.  Its words count as references, as the designer's links do.</summary>
+    FFormTexts: TDictionary<string, string>;
+    /// <summary>Lower-case names of the added units whose uses cannot be judged from what was read:
+    /// a form that could not be read, or a file included after <c>interface</c>.  The second is
+    /// found by <see cref="BuildGraph"/>.</summary>
+    FCannotJudge: TDictionary<string, Boolean>;
+    /// <summary>Lower-case names of the units whose form was unreadable, as <see cref="AddUnit"/>
+    /// was told; kept apart from <see cref="FCannotJudge"/>, which BuildGraph rebuilds.</summary>
+    FUnreadableForms: TDictionary<string, Boolean>;
     /// <summary>Parses every added unit into edges, exports and referenced identifiers.</summary>
     procedure BuildGraph;
     /// <summary>Iterative Tarjan. Returns only components of more than one unit.</summary>
@@ -187,10 +203,16 @@ type
     /// <summary>Adds one unit's source to the set to be analysed.</summary>
     /// <param name="AUnitName">Unit name without path or extension.</param>
     /// <param name="ASource">UTF-8 source text.</param>
+    /// <param name="AFormText">The unit's form as text, empty when it has none.  Every word of it
+    /// counts as a reference: the designer adds a data module to a form's uses clause for a link
+    /// made in the Object Inspector ( <c>DataSource = DM.dsOrders</c> ) that the code never names.</param>
+    /// <param name="AFormReadable">False when the unit has a form that could not be read: what the
+    /// form links to is then unknown, so no entry of the unit is offered for removal.</param>
     /// <remarks>Only references BETWEEN added units become edges; anything else - the RTL, the
     /// VCL, units outside the project - is ignored, which is what keeps the result about the
     /// code you can actually change.</remarks>
-    procedure AddUnit( const AUnitName: string; const ASource: UTF8String );
+    procedure AddUnit( const AUnitName: string; const ASource: UTF8String; const AFormText: string = '';
+      AFormReadable: Boolean = True );
     /// <summary>Adds every .pas file in a directory. Returns how many were added.</summary>
     /// <param name="ADirectory">Directory to read; not searched recursively.</param>
     /// <returns>How many units were added; an unreadable file is skipped.</returns>
@@ -235,8 +257,8 @@ function HasStartupCode( const ASource: UTF8String ): Boolean;
 /// line is left empty.  The only entry of a clause takes the whole <c>uses ... ;</c> with it.
 /// </summary>
 /// <param name="ASource">UTF-8 source text of the unit, without a BOM.</param>
-/// <param name="AUnitName">The entry to remove.  A dotted entry matches on its full name or on
-/// its last part, as <c>TDecirculariser</c> resolves edges ( <c>Bar</c> finds <c>Foo.Bar</c> ).</param>
+/// <param name="AUnitName">The entry to remove, matched on its full name only ( case aside ), as
+/// <c>TDecirculariser</c> resolves edges: <c>Types</c> never finds <c>System.Types</c>.</param>
 /// <param name="ASection">The uses clause to edit: the interface one or the implementation one.</param>
 /// <param name="ANewSource">The edited source; equal to <paramref name="ASource"/> on refusal.</param>
 /// <param name="AReason">Why nothing was changed; empty on success.</param>
@@ -246,6 +268,18 @@ function HasStartupCode( const ASource: UTF8String ): Boolean;
 /// inside the text to delete, or the clause cannot be read.</returns>
 function RemoveUsesEntry( const ASource: UTF8String; const AUnitName: string; ASection: TUsesSection;
   out ANewSource: UTF8String; out AReason: string ): Boolean;
+
+/// <summary>
+/// The one edit that turns one text into another: the bytes the two do not share at their start
+/// and end.  Replayed through an <c>IOTAEditWriter</c>, it changes only that span, so breakpoints,
+/// bookmarks and folding elsewhere in the unit are kept, as they are not by rewriting the buffer.
+/// </summary>
+/// <param name="AOld">The text as it is.</param>
+/// <param name="ANew">The text as it should be.</param>
+/// <returns>The span of <paramref name="AOld"/> to replace ( 0-based byte offset, byte count ) and
+/// the bytes of <paramref name="ANew"/> to put there; a zero-length edit with no text when the two
+/// are equal.</returns>
+function UsesEditBetween( const AOld, ANew: UTF8String ): TUsesEdit;
 
 /// <summary>
 /// The strongly-connected components of a directed graph that hold more than one node, found by
@@ -272,7 +306,7 @@ function DecodeSourceBytes( const ABytes: TBytes ): UTF8String;
 implementation
 
 uses
-  Winapi.Windows, System.Generics.Defaults, System.Math, System.IOUtils, DelphiLexer;
+  Winapi.Windows, System.Generics.Defaults, System.Math, System.IOUtils, DelphiLexer, UnusedUnitCore;
 
 const
   /// <summary>Default for <see cref="TDecirculariser.FewSymbolsLimit"/>.</summary>
@@ -384,11 +418,6 @@ var
     AReason         := AWhy;
     ANewSource      := ASource;
     Result          := False;
-  end;
-
-  function LeafOf( const AName: string ): string;
-  begin
-    Result          := Copy( AName, LastDelimiter( '.', AName ) + 1, MaxInt );
   end;
 
   function IsBlank( AFrom, ATo: Integer ): Boolean;
@@ -503,7 +532,7 @@ begin
 
     iMatch          := -1;
     for I := 0 to Entries.Count - 1 do
-      if SameText( Entries[ I ].Name, AUnitName ) or SameText( LeafOf( Entries[ I ].Name ), AUnitName ) then
+      if SameText( Entries[ I ].Name, AUnitName ) then
       begin
         if iMatch >= 0 then
           Exit( Refuse( Format( '%s matches more than one entry of the uses clause', [ AUnitName ] ) ) );
@@ -547,6 +576,31 @@ begin
   end;
 end;
 
+function UsesEditBetween( const AOld, ANew: UTF8String ): TUsesEdit;
+var
+  iPrefix, iSuffix, iMax: Integer;
+begin
+  iMax              := Min( Length( AOld ), Length( ANew ) );
+  iPrefix           := 0;
+  while ( iPrefix < iMax ) and ( AOld[ iPrefix + 1 ] = ANew[ iPrefix + 1 ] ) do
+    Inc( iPrefix );
+  { The shared end may not reach back into the shared start: "aa" to "a" is one byte at offset 1. }
+  iSuffix           := 0;
+  while ( iSuffix < iMax - iPrefix ) and
+    ( AOld[ Length( AOld ) - iSuffix ] = ANew[ Length( ANew ) - iSuffix ] ) do
+    Inc( iSuffix );
+  { Neither end may fall inside a character: two characters can share a lead byte ( é and è ), and
+    a span starting or ending on a continuation byte ( 10xxxxxx ) would split one. }
+  while ( iPrefix > 0 ) and ( iPrefix < Length( AOld ) ) and ( Ord( AOld[ iPrefix + 1 ] ) and $C0 = $80 ) do
+    Dec( iPrefix );
+  while ( iSuffix > 0 ) and ( Ord( AOld[ Length( AOld ) - iSuffix + 1 ] ) and $C0 = $80 ) do
+    Dec( iSuffix );
+
+  Result.Offset     := iPrefix;
+  Result.DeleteCount := Length( AOld ) - iPrefix - iSuffix;
+  Result.Text       := Copy( ANew, iPrefix + 1, Length( ANew ) - iPrefix - iSuffix );
+end;
+
 { TDecirculariser }
 
 constructor TDecirculariser.Create;
@@ -559,10 +613,18 @@ begin
   FExports          := TUnitExportsDatabase.Create;
   FFewSymbolsLimit  := DEFAULT_FEW_SYMBOLS;
   FStartupUnits     := TDictionary<string, Boolean>.Create;
+  FMustKeepUnits    := TDictionary<string, Boolean>.Create;
+  FFormTexts        := TDictionary<string, string>.Create;
+  FCannotJudge      := TDictionary<string, Boolean>.Create;
+  FUnreadableForms  := TDictionary<string, Boolean>.Create;
 end;
 
 destructor TDecirculariser.Destroy;
 begin
+  FUnreadableForms.Free;
+  FCannotJudge.Free;
+  FFormTexts.Free;
+  FMustKeepUnits.Free;
   FStartupUnits.Free;
   FExports.Free;
   FUsedIdents.Free;
@@ -572,7 +634,8 @@ begin
   inherited Destroy;
 end;
 
-procedure TDecirculariser.AddUnit( const AUnitName: string; const ASource: UTF8String );
+procedure TDecirculariser.AddUnit( const AUnitName: string; const ASource: UTF8String; const AFormText: string;
+  AFormReadable: Boolean );
 var
   sKey              : string;
 begin
@@ -582,6 +645,15 @@ begin
 
   FSources.AddOrSetValue( sKey, ASource );
   FNames.AddOrSetValue( sKey, Trim( AUnitName ) );
+  { Adding a unit again replaces all of it, its form included. }
+  if AFormText <> '' then
+    FFormTexts.AddOrSetValue( sKey, AFormText )
+  else
+    FFormTexts.Remove( sKey );
+  if AFormReadable then
+    FUnreadableForms.Remove( sKey )
+  else
+    FUnreadableForms.AddOrSetValue( sKey, True );
 end;
 
 function TDecirculariser.AddDirectory( const ADirectory: string ): Integer;
@@ -627,20 +699,19 @@ procedure TDecirculariser.BuildGraph;
 var
   Analyzer          : TIdentifierUsageAnalyzer;
   Pair              : TPair<string, UTF8String>;
-  Used              : TUsedUnitInfo;
+  Used              : UsesClauseManagerCore.TUsedUnitInfo;
   Edge              : TDcEdge;
   Idents            : TStringList;
   I                 : Integer;
 
-  procedure AddEdge( const AFrom: string; const AUsed: TUsedUnitInfo );
+  procedure AddEdge( const AFrom: string; const AUsed: UsesClauseManagerCore.TUsedUnitInfo );
   var
     sTo             : string;
   begin
-    { A dotted reference names a dotted unit ( "App.Rules" ) when the set has one, and otherwise
-      resolves on its leaf name, as a unit-scope prefix ( "Vcl.Forms" for "Forms" ) would. }
+    { A reference resolves on its exact name only.  The compiler never strips a prefix from a dotted
+      name, so "System.Types" is the RTL's unit even when the project has a Types.pas: resolving it on
+      its leaf judged a genuinely used RTL entry against the wrong unit, and offered it for removal. }
     sTo             := LowerCase( AUsed.UnitName );
-    if not FSources.ContainsKey( sTo ) and ( Pos( '.', sTo ) > 0 ) then
-      sTo           := LowerCase( Copy( AUsed.UnitName, LastDelimiter( '.', AUsed.UnitName ) + 1, MaxInt ) );
 
     { Only edges INSIDE the analysed set are of interest - the RTL and the VCL are not
       things the caller can restructure. }
@@ -660,13 +731,20 @@ begin
   FUsedIdents.Clear;
   FExports.Clear;
   FStartupUnits.Clear;
+  FMustKeepUnits.Clear;
+  FCannotJudge.Clear;
 
-  { Pass one: every unit's exports, so that symbol attribution can resolve either way round,
-    and whether it runs start-up code, which decides whether a dead entry may be deleted. }
+  { Pass one: every unit's exports, so that symbol attribution can resolve either way round;
+    whether it runs start-up code or must be kept for another reason, which decides whether a dead
+    entry to it may be deleted; and whether its own uses can be judged at all. }
   for Pair in FSources do
   begin
     FExports.ScanSource( FNames[ Pair.Key ], FNames[ Pair.Key ] + '.pas', Pair.Value );
     FStartupUnits.AddOrSetValue( Pair.Key, HasStartupCode( Pair.Value ) );
+    var sText       := UTF8ToString( Pair.Value );
+    FMustKeepUnits.AddOrSetValue( Pair.Key, UnitMustBeKept( sText ) );
+    if FUnreadableForms.ContainsKey( Pair.Key ) or IncludesFileAfterInterface( sText ) then
+      FCannotJudge.AddOrSetValue( Pair.Key, True );
   end;
 
   { Pass two: the uses clauses and the identifiers each unit actually mentions. }
@@ -690,6 +768,11 @@ begin
         Idents.Add( Analyzer.InterfaceIdentifiers[ I ] );
       for I := 0 to Analyzer.ImplementationIdentifiers.Count - 1 do
         Idents.Add( Analyzer.ImplementationIdentifiers[ I ] );
+      { Every word of the form counts, as in the Unused Unit Detector: a streamed class name and
+        an identifier property value ( DataSource = DM.dsOrders ) alike. }
+      var sForm: string;
+      if FFormTexts.TryGetValue( Pair.Key, sForm ) then
+        CollectFormWords( sForm, Idents );
       FUsedIdents.AddOrSetValue( Pair.Key, Idents );
     end;
   finally
@@ -980,10 +1063,19 @@ begin
       else if Length( Candidate.CrossingSymbols ) = 0 then
       begin
         Candidate.Verdict := dcvUnusedEdge;
-        Candidate.CanAutoRemove := not Candidate.TargetHasStartupCode;
+        Candidate.CanAutoRemove := not Candidate.TargetHasStartupCode and
+          not FMustKeepUnits[ LowerCase( Edge.ToUnit ) ] and not FCannotJudge.ContainsKey( LowerCase( Edge.FromUnit ) );
         if Candidate.CanAutoRemove then
           Candidate.Advice := Format( 'No identifier of %s is referenced at all - remove it ' +
             'from the implementation uses clause of %s.', [ Edge.ToUnit, Edge.FromUnit ] )
+        else if FCannotJudge.ContainsKey( LowerCase( Edge.FromUnit ) ) then
+          Candidate.Advice := Format( 'No identifier of %s is seen in %s, but %s includes a file or has a form ' +
+            'that could not be read, so what it uses cannot be judged - remove the entry by hand and let the ' +
+            'compiler decide.', [ Edge.ToUnit, Edge.FromUnit, Edge.FromUnit ] )
+        else if not Candidate.TargetHasStartupCode then
+          Candidate.Advice := Format( 'No identifier of %s is referenced by name, but %s declares a helper or an ' +
+            'operator, includes a file, links a resource or ends in a begin ... end. block, none of which a name search can see - remove it ' +
+            'from %s by hand only after the compiler agrees.', [ Edge.ToUnit, Edge.ToUnit, Edge.FromUnit ] )
         else
           Candidate.Advice := Format( 'No identifier of %s is referenced, but %s runs start-up code ' +
             '(initialization, finalization or a class constructor). The entry may be what links it in ' +

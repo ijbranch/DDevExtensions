@@ -131,10 +131,40 @@ type
 /// includes a file in its interface.</returns>
 function CollectInterfaceDeclarations( const Source: string; Names: TStrings ): Boolean;
 
+/// <summary>
+/// The one "must keep" rule for a used unit, shared with the Decirculariser: True when the unit is
+/// needed whatever use is made of its names.
+/// </summary>
+/// <param name="Source">The used unit's text.</param>
+/// <returns>True for a unit with side effects ( initialization, finalization, an old-style
+/// <c>begin ... end.</c> block, a class constructor or destructor, <c>Register</c> ), a helper or an
+/// operator overload, an interface-section include file, or a linked resource or object file
+/// ( <c>{$R}</c>, <c>{$L}</c> ).</returns>
+function UnitMustBeKept( const Source: string ): Boolean;
+
+/// <summary>
+/// True when a unit includes a file after its <c>interface</c> keyword: the included text may hold
+/// code that uses any unit, so which of its uses entries are needed cannot be judged from the unit.
+/// </summary>
+/// <param name="Source">The unit's text.</param>
+/// <returns>True when an <c>{$I file}</c> or <c>{$INCLUDE file}</c> follows <c>interface</c>.</returns>
+function IncludesFileAfterInterface( const Source: string ): Boolean;
+
+/// <summary>
+/// Adds every word of a form's text to a list: streamed class names ( <c>object X: TFoo</c> ) and
+/// identifier property values ( <c>DataSource = DM.dsOrders</c> ) alike, each of which can be what a
+/// uses entry is for.  Shared by the Unused Unit Detector and the Decirculariser.
+/// </summary>
+/// <param name="FormText">The form as text.</param>
+/// <param name="Words">Receives the words; the list is not cleared.</param>
+/// <remarks>A word is an identifier as Delphi spells one, letters beyond ASCII included: a component
+/// called <c>DMÜbersicht</c> is one word, not two pieces that name nothing.</remarks>
+procedure CollectFormWords( const FormText: string; Words: TStrings );
+
 implementation
 
 uses
-  DelphiLexer;
+  System.Character, DelphiLexer;
 
 /// <summary>True for a token that can be an identifier in code: a plain identifier or a context-sensitive directive word.</summary>
 /// <param name="Token">The token.</param>
@@ -598,6 +628,48 @@ begin
   FExports.Clear;
 end;
 
+function UnitMustBeKept( const Source: string ): Boolean;
+begin
+  var oNames        := TStringList.Create;
+  try
+    Result          := CollectInterfaceDeclarations( Source, oNames ) or HasInitializationBlock( Source );
+  finally
+    oNames.Free;
+  end;
+end;
+
+function IncludesFileAfterInterface( const Source: string ): Boolean;
+begin
+  Result            := False;
+  var bAfterInterface := False;
+  var oLexer        := TDelphiLexer.Create( '', UTF8Encode( Source ) );
+  try
+    var oToken: TToken;
+    while oLexer.NextToken( oToken ) do
+      if oToken.Kind = tkI_interface then
+        bAfterInterface := True // the first one is the unit's; a later one ( a type ) changes nothing
+      else if bAfterInterface and ( oToken.Kind = tkDirective ) and IsIncludeDirective( oToken ) then
+        Exit( True );
+  finally
+    oLexer.Free;
+  end;
+end;
+
+procedure CollectFormWords( const FormText: string; Words: TStrings );
+begin
+  var i             := 1;
+  while i <= Length( FormText ) do
+    if FormText[ i ].IsLetter or ( FormText[ i ] = '_' ) then
+    begin
+      var iStart    := i;
+      while ( i <= Length( FormText ) ) and ( FormText[ i ].IsLetterOrDigit or ( FormText[ i ] = '_' ) ) do
+        Inc( i );
+      Words.Add( Copy( FormText, iStart, i - iStart ) );
+    end
+    else
+      Inc( i );
+end;
+
 function TUnitAnalyzer.GetUnitExports( const UnitName: string ): TUnitExports;
 begin
   if FExports.TryGetValue( UpperCase( UnitName ), Result ) then
@@ -725,19 +797,7 @@ begin
 
     // Every word of the form text counts as a reference: streamed class names (object X: TFoo)
     // and identifier property values (Align = alClient) alike.
-    var i           := 1;
-    while i <= Length( DfmText ) do
-    begin
-      if CharInSet( DfmText[ i ], [ 'A'..'Z', 'a'..'z', '_' ] ) then
-      begin
-        var iStart  := i;
-        while ( i <= Length( DfmText ) ) and CharInSet( DfmText[ i ], [ 'A'..'Z', 'a'..'z', '0'..'9', '_' ] ) do
-          Inc( i );
-        oReferences.Add( Copy( DfmText, iStart, i - iStart ) );
-      end
-      else
-        Inc( i );
-    end;
+    CollectFormWords( DfmText, oReferences );
 
     var sSourceUnit := ChangeFileExt( ExtractFileName( FileName ), '' );
     var oUnused     := TList<TUnusedUnitInfo>.Create;

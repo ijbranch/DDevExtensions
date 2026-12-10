@@ -74,6 +74,12 @@ type
     /// </summary>
     [ Test ]
     procedure TestClassHelperKeepsUnitButRoutineNamedHelperDoesNot;
+    /// <summary>
+    /// Proves a form word with letters beyond ASCII is one word: split at the Ü, a component called
+    /// DMÜbersicht named nothing, and the unit it came from looked unused.
+    /// </summary>
+    [ Test ]
+    procedure TestFormWordsKeepNonAsciiLetters;
   end;
 
 implementation
@@ -415,6 +421,18 @@ begin
     'end;' + CRLF +
     'end.';
   Assert.AreEqual( 'UnitC', AnalyseWithUnitC( sPlainUnit, 'X := 1;' ), 'a routine named Helper is no helper' );
+end;
+
+procedure TTestUnusedUnitCore.TestFormWordsKeepNonAsciiLetters;
+begin
+  var oWords        := TStringList.Create;
+  try
+    CollectFormWords( 'object F: TForm1' + CRLF + '  DataSource = DM' + #$00DC + 'bersicht.ds_2' + CRLF + '  Link = ' + #$00C4 + 'rger' + CRLF + 'end', oWords );
+    Assert.AreEqual( 'object|F|TForm1|DataSource|DM' + #$00DC + 'bersicht|ds_2|Link|' + #$00C4 + 'rger|end',
+      string.Join( '|', oWords.ToStringArray ) );
+  finally
+    oWords.Free;
+  end;
 end;
 
 initialization
