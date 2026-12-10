@@ -151,6 +151,13 @@ type
     /// <summary>Proves the built file is found from the exe output folder, as an exe or a DLL.</summary>
     [ Test ]
     procedure TestProjectOutputFile;
+    /// <summary>
+    /// Proves a macro in the exe output folder is expanded from the build's environment, as MSBuild does, so the
+    /// built file is found for EurekaLog; a macro the environment does not define is left as written.  The
+    /// folder used to stay literal, and EurekaLog reported "built file not found" after a good build.
+    /// </summary>
+    [ Test ]
+    procedure TestProjectOutputFileExpandsEnvironmentMacros;
     /// <summary>Proves the default <c>ecc32</c> path is EurekaLog's package folder for the given IDE.</summary>
     [ Test ]
     procedure TestDefaultEcc32Path;
@@ -883,6 +890,22 @@ begin
   Assert.AreEqual( 'E:\Deploy\App.exe', ProjectOutputFile( 'C:\Src\App\App.dproj',
     '<PropertyGroup Condition="''$(Base)''!=''''"><DCC_ExeOutput>E:\Deploy\</DCC_ExeOutput></PropertyGroup>', 'Release', 'Win64',
     pkApplication ), False );
+
+end;
+
+procedure TTestParallelBuildCore.TestProjectOutputFileExpandsEnvironmentMacros;
+begin
+
+  var sDproj := '<PropertyGroup Condition="''$(Base)''!=''''"><DCC_ExeOutput>$(BDSCOMMONDIR)\Bpl\$(Platform)</DCC_ExeOutput>' +
+    '</PropertyGroup>';
+  Assert.AreEqual( 'C:\Users\Public\Documents\Embarcadero\Studio\37.0\Bpl\Win64\App.exe',
+    ProjectOutputFile( 'C:\Src\App\App.dproj', sDproj, 'Release', 'Win64', pkApplication,
+    [ 'BDS=C:\Studio', 'BDSCOMMONDIR=C:\Users\Public\Documents\Embarcadero\Studio\37.0' ] ), False );
+  Assert.AreEqual( '$(NOT_DEFINED)\Out', ExpandEnvironmentMacros( '$(NOT_DEFINED)\Out', [ 'BDS=C:\Studio' ] ),
+    'an undefined macro is left as written' );
+  Assert.AreEqual( 'C:\x$(B)\Y\D:\Bds\Z', ExpandEnvironmentMacros( '$(A)\$(B)\$(bds)\$(E)Z',
+    [ 'BDSCOMMONDIR=Q:\Wrong', 'A=C:\x$(B)', 'B=Y', 'BDS=D:\Bds', 'E=' ] ),
+    'one pass ( A''s value is not re-expanded ), names match case-insensitively and whole, an empty value expands to nothing' );
 
 end;
 

@@ -165,6 +165,8 @@ type
     MSBuildExe: string;
     /// <summary>The environment for the child processes, from <c>ParallelBuildCore.EnvironmentBlock</c>.</summary>
     EnvironmentBlock: string;
+    /// <summary>The same environment as <c>NAME=value</c> lines, to expand macros in a project's output folder.</summary>
+    Variables: TArray<string>;
     /// <summary>The user's "run EurekaLog" setting.</summary>
     RunEurekaLog: Boolean;
     /// <summary>Full path of <c>ecc32.exe</c>; it need not exist.</summary>
@@ -450,7 +452,8 @@ begin
     Exit;
   end;
 
-  var sOutputFile := ProjectOutputFile( AProject.FileName, ADprojText, AProject.Config, AProject.Platform, AProject.Kind );
+  var sOutputFile := ProjectOutputFile( AProject.FileName, ADprojText, AProject.Config, AProject.Platform, AProject.Kind,
+    ASettings.Variables );
 
   if not FileExists( sOutputFile ) then
   begin

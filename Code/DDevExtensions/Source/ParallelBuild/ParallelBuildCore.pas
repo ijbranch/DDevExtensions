@@ -204,19 +204,32 @@ function ProjectKindFromDproj( const ADprojText: string ): TParallelProjectKind;
 /// <param name="AProperty">The property name, for example <c>DCC_DcuOutput</c>.</param>
 /// <param name="AConfig">The configuration name.</param>
 /// <param name="APlatform">The platform name.</param>
+/// <param name="AVariables">
+/// The build's environment as <c>NAME=value</c> lines ( <c>CaptureEnvironment</c> ): any other <c>$(NAME)</c> it
+/// defines, <c>$(BDSCOMMONDIR)</c> for one, is expanded as MSBuild would; one it does not define is left as written.
+/// </param>
 /// <returns>The value, or an empty string when no applicable group sets it.</returns>
-function ResolveDprojProperty( const ADprojText, AProperty, AConfig, APlatform: string ): string;
+function ResolveDprojProperty( const ADprojText, AProperty, AConfig, APlatform: string;
+  const AVariables: TArray<string> = nil ): string;
+
+/// <summary>Replaces each <c>$(NAME)</c> in a value with that variable from a build environment.</summary>
+/// <param name="AValue">The value, for example <c>$(BDSCOMMONDIR)\Bpl</c>.</param>
+/// <param name="AVariables">The environment as <c>NAME=value</c> lines.</param>
+/// <returns>The value with every macro the environment defines replaced; any other macro is left as written.</returns>
+function ExpandEnvironmentMacros( const AValue: string; const AVariables: TArray<string> ): string;
 
 /// <summary>Works out the DCU folder a build writes to, as a key for "these two must not overlap".</summary>
 /// <param name="ADprojFile">Absolute path of the <c>.dproj</c>.</param>
 /// <param name="ADprojText">The text of the <c>.dproj</c>.</param>
 /// <param name="AConfig">The configuration name.</param>
 /// <param name="APlatform">The platform name.</param>
+/// <param name="AVariables">The build's environment, to expand macros in the DCU folder ( see <c>ResolveDprojProperty</c> ).</param>
 /// <returns>
 /// The absolute folder, upper-cased and without a trailing delimiter; <c>DCU_BESIDE_SOURCES_KEY</c>, shared by every
 /// such project, when none is set.
 /// </returns>
-function DcuLockKey( const ADprojFile, ADprojText, AConfig, APlatform: string ): string;
+function DcuLockKey( const ADprojFile, ADprojText, AConfig, APlatform: string;
+  const AVariables: TArray<string> = nil ): string;
 
 /// <summary>Lists the packages a package project requires, from its <c>.dcp</c> references.</summary>
 /// <param name="ADprojText">The text of the <c>.dproj</c>.</param>
@@ -238,8 +251,10 @@ procedure ParseGroupProjects( const AGroupText: string; out AProjects: TArray<st
 /// <param name="AGroupFile">Absolute path of the <c>.groupproj</c>; its folder resolves the group's relative paths.</param>
 /// <param name="AGroupText">The text of the <c>.groupproj</c>; empty when there is no group file.</param>
 /// <param name="AInputs">The projects, in group order.</param>
+/// <param name="AVariables">The build's environment, to expand macros in each project's DCU folder.</param>
 /// <returns>The plan, one entry per input and in the same order.</returns>
-function BuildPlan( const AGroupFile, AGroupText: string; const AInputs: TArray<TPlanInput> ): TArray<TParallelProject>;
+function BuildPlan( const AGroupFile, AGroupText: string; const AInputs: TArray<TPlanInput>;
+  const AVariables: TArray<string> = nil ): TArray<TParallelProject>;
 
 /// <summary>Chooses the worker count: the setting when it is positive, otherwise one per logical CPU up to eight.</summary>
 /// <param name="AConfigured">The user's setting; 0 or less means automatic.</param>
@@ -341,8 +356,10 @@ function EurekaLogProfilePath( const AEofText, AEofPath, AAppDataDir: string ): 
 /// <param name="AConfig">The configuration name.</param>
 /// <param name="APlatform">The platform name.</param>
 /// <param name="AKind">The project's kind: a library gives a <c>.dll</c>, anything else an <c>.exe</c>.</param>
+/// <param name="AVariables">The build's environment, to expand macros in the output folder ( see <c>ResolveDprojProperty</c> ).</param>
 /// <returns>The absolute path; the project folder is used when no output folder is set.</returns>
-function ProjectOutputFile( const ADprojFile, ADprojText, AConfig, APlatform: string; AKind: TParallelProjectKind ): string;
+function ProjectOutputFile( const ADprojFile, ADprojText, AConfig, APlatform: string; AKind: TParallelProjectKind;
+  const AVariables: TArray<string> = nil ): string;
 
 /// <summary>Where EurekaLog installs <c>ecc32.exe</c> for one RAD Studio version.</summary>
 /// <param name="AProgramFilesX86">The 32-bit Program Files folder.</param>
@@ -425,7 +442,8 @@ begin
 
 end;
 
-function ResolveDprojProperty( const ADprojText, AProperty, AConfig, APlatform: string ): string;
+function ResolveDprojProperty( const ADprojText, AProperty, AConfig, APlatform: string;
+  const AVariables: TArray<string> ): string;
 begin
 
   // The configuration's key ( Cfg_N ) and its parent chain, from the BuildConfiguration items.
@@ -466,13 +484,47 @@ begin
 
   Result := StringReplace( Result, '$(Platform)', APlatform, [ rfReplaceAll, rfIgnoreCase ] );
   Result := StringReplace( Result, '$(Config)', AConfig, [ rfReplaceAll, rfIgnoreCase ] );
+  // Any other macro from the build's environment, as MSBuild expands it: without this a folder such as
+  // $(BDSCOMMONDIR)\Bpl stayed literal, so the output file was "not found" after a good build
+  // ( review 2026-12-10, build finding 10 ).
+  Result := ExpandEnvironmentMacros( Result, AVariables );
 
 end;
 
-function DcuLockKey( const ADprojFile, ADprojText, AConfig, APlatform: string ): string;
+function ExpandEnvironmentMacros( const AValue: string; const AVariables: TArray<string> ): string;
 begin
 
-  var sFolder := ResolveDprojProperty( ADprojText, 'DCC_DcuOutput', AConfig, APlatform );
+  if Length( AVariables ) = 0 then Exit( AValue );
+
+  // One pass over the original text: a value inserted is never scanned again, so a variable whose value
+  // itself holds "$(X)" is not expanded twice ( MSBuild does not re-expand an environment value either ).
+  Result      := '';
+  var iCopied := 1;
+
+  for var oMacro in TRegEx.Matches( AValue, '\$\(([^)]+)\)' ) do
+  begin
+    var sPrefix := oMacro.Groups[ 1 ].Value + '=';
+    var sLine   := '';
+    for var sVariable in AVariables do
+      if StartsText( sPrefix, sVariable ) then
+      begin
+        sLine := sVariable;
+        Break;
+      end;
+    // A variable defined empty expands to nothing, as in MSBuild; one not defined is left as written.
+    if sLine = '' then Continue;
+    Result  := Result + Copy( AValue, iCopied, oMacro.Index - iCopied ) + sLine.Substring( Length( sPrefix ) );
+    iCopied := oMacro.Index + oMacro.Length;
+  end;
+
+  Result := Result + Copy( AValue, iCopied, MaxInt );
+
+end;
+
+function DcuLockKey( const ADprojFile, ADprojText, AConfig, APlatform: string; const AVariables: TArray<string> ): string;
+begin
+
+  var sFolder := ResolveDprojProperty( ADprojText, 'DCC_DcuOutput', AConfig, APlatform, AVariables );
 
   // With no DCU folder the compiler writes each .dcu beside its unit's source, which may be a folder another such
   // project compiles too ( a shared unit ): only one of them may build at a time.
@@ -516,7 +568,8 @@ begin
 
 end;
 
-function BuildPlan( const AGroupFile, AGroupText: string; const AInputs: TArray<TPlanInput> ): TArray<TParallelProject>;
+function BuildPlan( const AGroupFile, AGroupText: string; const AInputs: TArray<TPlanInput>;
+  const AVariables: TArray<string> ): TArray<TParallelProject>;
 var
   saGroupProjects   : TArray<string>;
   saGroupDependencies: TArray<TArray<string>>;
@@ -534,7 +587,7 @@ begin
       Result[ iI ].Config    := rInput.Config;
       Result[ iI ].Platform  := rInput.Platform;
       Result[ iI ].Kind      := ProjectKindFromDproj( rInput.DprojText );
-      Result[ iI ].LockKey   := DcuLockKey( rInput.FileName, rInput.DprojText, rInput.Config, rInput.Platform );
+      Result[ iI ].LockKey   := DcuLockKey( rInput.FileName, rInput.DprojText, rInput.Config, rInput.Platform, AVariables );
       Result[ iI ].DependsOn := [];
       oByFile.AddOrSetValue( UpperCase( ExpandFileName( rInput.FileName ) ), iI );
       if Result[ iI ].Kind = pkPackage then
@@ -833,10 +886,11 @@ begin
 
 end;
 
-function ProjectOutputFile( const ADprojFile, ADprojText, AConfig, APlatform: string; AKind: TParallelProjectKind ): string;
+function ProjectOutputFile( const ADprojFile, ADprojText, AConfig, APlatform: string; AKind: TParallelProjectKind;
+  const AVariables: TArray<string> ): string;
 begin
 
-  var sFolder    := ResolveDprojProperty( ADprojText, 'DCC_ExeOutput', AConfig, APlatform );
+  var sFolder    := ResolveDprojProperty( ADprojText, 'DCC_ExeOutput', AConfig, APlatform, AVariables );
   var sExtension := '.exe';
 
   if AKind = pkLibrary then sExtension := '.dll';

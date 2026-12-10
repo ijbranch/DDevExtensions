@@ -982,14 +982,16 @@ begin
 
   if FileExists( sGroupFile ) then sGroupText := TFile.ReadAllText( sGroupFile );
 
-  var raPlan := BuildPlan( sGroupFile, sGroupText, raInputs );
-
+  // The environment first: the plan expands macros in each project's DCU folder from it.
   if not CaptureEnvironment( IncludeTrailingPathDelimiter( intfServices.GetRootDirectory ) + 'bin\rsvars.bat', saVariables,
     sError ) then
     raise EInvalidOpException.Create( sError );
 
+  var raPlan := BuildPlan( sGroupFile, sGroupText, raInputs, saVariables );
+
   rSettings.MSBuildExe       := MSBuildExeFromEnvironment( saVariables );
   rSettings.EnvironmentBlock := EnvironmentBlock( saVariables );
+  rSettings.Variables        := saVariables;
   rSettings.RunEurekaLog     := FRunEurekaLog;
   rSettings.Ecc32Exe         := EffectiveEcc32Path;
   rSettings.AppDataDir       := GetEnvironmentVariable( 'APPDATA' );

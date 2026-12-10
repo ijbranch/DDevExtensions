@@ -18,6 +18,8 @@ This version has been extensively re-worked for Delphi 10.2 and up.  Any identif
 
 **Version history, newest first.** The authoritative per-release detail is in `CHANGELOG.md`; this is the narrative summary.
 
+Version 3.26.29 has Parallel Build All expand macros such as `$(BDSCOMMONDIR)` in project output folders, as MSBuild does.
+
 Version 3.26.28 makes the Start Parameter Manager say when the 64-bit IDE ignores its choice, has the Unused Unit Detector read the search path as the compiler does, and stops the Empty Event Handler Detector listing `Execute` handlers and handlers holding a comment.
 
 Version 3.26.27 fixes five path-handling faults: External Mod Monitor dropped changes made during a compile or just after an IDE save, needed a restart to apply a new extension list, and could reload a project over unsaved Project Options; the IDE Path Compactor could empty a package output folder setting, and judged a macro by this IDE's value when the other IDE gives it another.  Version 3.26.26 fixed the Code Quality Analyser and the Code Style Checker against their most common false findings: a `raise` blamed on an earlier assignment, fields and `Result` reported as unprotected creations, prose comments reported as code, one-line `if`s adding up to "deep nesting", properties reported as fields, `string` fields never checked, and every correctly scoped unit name reported.  LongMethod now fires in a unit that declares a class, and the Dead Code Detector finds an include file through the search path instead of cutting its report down to private symbols.  Details: `CHANGELOG.md`.
