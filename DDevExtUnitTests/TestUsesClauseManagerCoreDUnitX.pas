@@ -121,6 +121,58 @@ type
     procedure TestClearResetsAllCollections;
   end;
 
+  /// <summary>The placement traps the 2026-12-10 review found ( uses H3, M1, M2 ): each made Apply
+  /// move a unit where the build breaks, or silently stops working.</summary>
+  [ TestFixture ]
+  TTestUsesPlacementTraps = class
+  public
+    /// <summary>A unit used in the interface only for an attribute ( [TestFixture] is
+    /// TestFixtureAttribute ) stays there: moved down, the compiler only warns ( W1074 ) and drops
+    /// the attribute, so a DUnitX suite registers no tests and runs green.</summary>
+    [ Test ]
+    procedure TestAttributeKeepsUnitInInterface;
+    /// <summary>A name the interface declares ( procedure Log ) is no use of a unit that exports
+    /// the same name: moving that unit up could make a circular unit reference.</summary>
+    [ Test ]
+    procedure TestDeclaredNameDoesNotMoveUnitUp;
+    /// <summary>A type an interface-clause unit also exports does not move another unit up: the
+    /// interface already binds it, and appending the other unit would silently rebind it.</summary>
+    [ Test ]
+    procedure TestNameAnInterfaceUnitExportsDoesNotMoveUnitUp;
+    /// <summary>The control: a type only an implementation-clause unit exports, referenced by the
+    /// interface, still moves that unit up.</summary>
+    [ Test ]
+    procedure TestReferencedTypeStillMovesUnitUp;
+    /// <summary>The interface's references leave out every name it declares, also where it is
+    /// referenced ( read FValue ), and keep the types it refers to.</summary>
+    [ Test ]
+    procedure TestInterfaceReferencesLeaveOutDeclaredNames;
+    /// <summary>Only a used unit is a qualifier: Self.Count and TAlign.alClient are not, and
+    /// recording them hid a real unqualified use of Count or alClient.</summary>
+    [ Test ]
+    procedure TestOnlyAUsedUnitIsAQualifier;
+    /// <summary>Clear empties BuiltFor, so a failed or partial build never passes for a finished one.</summary>
+    [ Test ]
+    procedure TestClearForgetsWhatTheDatabaseWasBuiltFor;
+    /// <summary>ScanUnit takes a unit's text from OnReadSource ( the IDE's open buffer ) in place of
+    /// the file on disk, so unsaved interface edits count.</summary>
+    [ Test ]
+    procedure TestScanUnitReadsThroughOnReadSource;
+    /// <summary>The review's harder shapes: a type declared straight after an attribute, an
+    /// enumeration's members and a name list split by a directive are declarations; the interface of
+    /// a method resolution clause is a reference.</summary>
+    [ Test ]
+    procedure TestDeclarationShapesFromTheReview;
+    /// <summary>Only a name written as an attribute counts for an attribute class: a plain reference
+    /// to Count is no use of a unit exporting CountAttribute, so that unit stays below.</summary>
+    [ Test ]
+    procedure TestOnlyAWrittenAttributeCountsForItsClass;
+    /// <summary>A member chain ending in a unit's name ( Form.Controls.Count with "uses Controls" ) is no
+    /// qualified reference; System.SysUtils.Format with "uses SysUtils" is.</summary>
+    [ Test ]
+    procedure TestMemberChainIsNoUnitQualifier;
+  end;
+
   /// <summary>DUnitX test fixture exercising placement recommendations and the rewrite.</summary>
   [ TestFixture ]
   TTestUsesClauseRefactorer = class
@@ -759,7 +811,7 @@ begin
   A                 := TIdentifierUsageAnalyzer.Create;
   try
     A.Analyze( Src( [
-          'unit Subject;', 'interface', 'implementation',
+          'unit Subject;', 'interface', 'implementation', 'uses SysUtils;',
           'procedure Local;', 'begin', '  SysUtils.FreeAndNil( Obj );', 'end;',
           'end.' ] ) );
     Assert.IsTrue( A.QualifiedReferences.TryGetValue( 'freeandnil', Qualifier ),
@@ -789,6 +841,215 @@ begin
     Assert.AreEqual<Integer>( 0, A.QualifiedReferences.Count, 'qualified references should be cleared' );
   finally
     A.Free;
+  end;
+end;
+
+
+{ TTestUsesPlacementTraps }
+
+/// <summary>Analyses ASource against a database of the given units and returns AUnit's placement.</summary>
+/// <param name="AUnits">Pairs of unit name and one-line interface declarations.</param>
+/// <param name="ASource">The subject unit.</param>
+/// <param name="AUnit">The used unit whose placement is wanted.</param>
+/// <param name="AReason">Receives the placement's reason.</param>
+/// <param name="AInterfaceUse">Receives the identifiers credited to the interface, joined with "|".</param>
+/// <returns>The recommended section.</returns>
+function PlacementOf( const AUnits: array of string; const ASource: array of string; const AUnit: string;
+  out AReason, AInterfaceUse: string ): TUsesSection;
+var
+  DB                : TUnitExportsDatabase;
+  R                 : TUsesClauseRefactorer;
+  Placements        : TArray<TUnitPlacement>;
+  I                 : Integer;
+begin
+  DB                := TUnitExportsDatabase.Create;
+  R                 := TUsesClauseRefactorer.Create( DB );
+  try
+    I               := Low( AUnits );
+    while I < High( AUnits ) do
+    begin
+      DB.ScanSource( AUnits[ I ], AUnits[ I ] + '.pas', Src( [ 'unit ' + AUnits[ I ] + ';', 'interface',
+            AUnits[ I + 1 ], 'implementation', 'end.' ] ) );
+      Inc( I, 2 );
+    end;
+    Placements      := R.Analyze( Src( ASource ) );
+    try
+      var P         := PlacementFor( Placements, AUnit );
+      AReason       := P.Reason;
+      AInterfaceUse := string.Join( '|', P.IdentifiersUsedInInterface.ToStringArray );
+      Result        := P.RecommendedSection;
+    finally
+      FreePlacements( Placements );
+    end;
+  finally
+    R.Free;
+    DB.Free;
+  end;
+end;
+
+procedure TTestUsesPlacementTraps.TestAttributeKeepsUnitInInterface;
+var
+  sReason, sUse     : string;
+begin
+  Assert.IsTrue( PlacementOf( [ 'Attrs', 'type TestFixtureAttribute = class end; procedure Check;' ],
+      [ 'unit Subject;', 'interface', 'uses Attrs;', 'type', '  [ TestFixture ]', '  TFoo = class', '  end;',
+        'implementation', 'procedure Local;', 'begin', '  Check;', 'end;', 'end.' ],
+      'Attrs', sReason, sUse ) = usInterface, 'the attribute is a use in the interface: ' + sReason );
+  Assert.IsTrue( Pos( 'TestFixtureAttribute', sUse ) > 0, 'credited to the attribute class: ' + sUse );
+end;
+
+procedure TTestUsesPlacementTraps.TestDeclaredNameDoesNotMoveUnitUp;
+var
+  sReason, sUse     : string;
+begin
+  Assert.IsTrue( PlacementOf( [ 'Logger', 'procedure Log; procedure Flush;' ],
+      [ 'unit Subject;', 'interface', 'procedure Log( const AText: string );',
+        'implementation', 'uses Logger;', 'procedure Log( const AText: string );', 'begin', '  Flush;', 'end;', 'end.' ],
+      'Logger', sReason, sUse ) = usImplementation, 'the interface declares its own Log: ' + sReason + ' / ' + sUse );
+end;
+
+procedure TTestUsesPlacementTraps.TestNameAnInterfaceUnitExportsDoesNotMoveUnitUp;
+var
+  sReason, sUse     : string;
+begin
+  Assert.IsTrue( PlacementOf( [ 'Base', 'type TSettings = class end;', 'Other', 'type TSettings = class end; procedure OtherThing;' ],
+      [ 'unit Subject;', 'interface', 'uses Base;', 'procedure Load( S: TSettings );',
+        'implementation', 'uses Other;', 'procedure Load( S: TSettings );', 'begin', '  OtherThing;', 'end;', 'end.' ],
+      'Other', sReason, sUse ) = usImplementation, 'Base already gives the interface its TSettings: ' + sReason + ' / ' + sUse );
+end;
+
+procedure TTestUsesPlacementTraps.TestReferencedTypeStillMovesUnitUp;
+var
+  sReason, sUse     : string;
+begin
+  Assert.IsTrue( PlacementOf( [ 'Widgets', 'type TWidget = class end;' ],
+      [ 'unit Subject;', 'interface', 'procedure Show( W: TWidget );',
+        'implementation', 'uses Widgets;', 'procedure Show( W: TWidget );', 'begin', 'end;', 'end.' ],
+      'Widgets', sReason, sUse ) = usInterface, 'the interface needs TWidget: ' + sReason );
+  Assert.AreEqual( 'TWidget', sUse );
+end;
+
+procedure TTestUsesPlacementTraps.TestInterfaceReferencesLeaveOutDeclaredNames;
+var
+  A                 : TIdentifierUsageAnalyzer;
+begin
+  A                 := TIdentifierUsageAnalyzer.Create;
+  try
+    A.Analyze( Src( [ 'unit Subject;', 'interface', 'type', '  TFoo = class( TBase, IThing )', '  private',
+          '    FValue, FOther: TBar;', '  public', '    procedure Log( const AText: TText; Count: Integer );',
+          '    property Value: TBar read FValue;', '  end;', 'const', '  Limit = High( Byte );',
+          'implementation', 'end.' ] ) );
+    for var sDeclared in [ 'TFoo', 'FValue', 'FOther', 'Log', 'AText', 'Count', 'Value', 'Limit' ] do
+      Assert.IsTrue( A.InterfaceReferences.IndexOf( sDeclared ) < 0, sDeclared + ' is declared, not referenced' );
+    for var sReferenced in [ 'TBase', 'IThing', 'TBar', 'TText', 'Integer', 'High', 'Byte' ] do
+      Assert.IsTrue( A.InterfaceReferences.IndexOf( sReferenced ) >= 0, sReferenced + ' is referenced' );
+    Assert.IsTrue( A.InterfaceIdentifiers.IndexOf( 'Log' ) >= 0, 'InterfaceIdentifiers still holds every name' );
+  finally
+    A.Free;
+  end;
+end;
+
+procedure TTestUsesPlacementTraps.TestOnlyAUsedUnitIsAQualifier;
+var
+  A                 : TIdentifierUsageAnalyzer;
+  sQualifier        : string;
+begin
+  A                 := TIdentifierUsageAnalyzer.Create;
+  try
+    A.Analyze( Src( [ 'unit Subject;', 'interface', 'implementation', 'uses System.SysUtils;',
+          'procedure TFoo.Local;', 'begin', '  Self.Count := 1;', '  Align := TAlign.alClient;',
+          '  System.SysUtils.FreeAndNil( Obj );', 'end;', 'end.' ] ) );
+    Assert.IsFalse( A.QualifiedReferences.ContainsKey( 'count' ), 'Self is no unit' );
+    Assert.IsFalse( A.QualifiedReferences.ContainsKey( 'alclient' ), 'TAlign is no unit' );
+    Assert.IsTrue( A.QualifiedReferences.TryGetValue( 'freeandnil', sQualifier ), 'a used unit is' );
+    Assert.AreEqual( 'System.SysUtils', sQualifier );
+    Assert.IsTrue( A.ImplementationQualifiers.IndexOf( 'System.SysUtils' ) >= 0 );
+    Assert.AreEqual<Integer>( 0, A.InterfaceQualifiers.Count );
+  finally
+    A.Free;
+  end;
+end;
+
+procedure TTestUsesPlacementTraps.TestClearForgetsWhatTheDatabaseWasBuiltFor;
+var
+  DB                : TUnitExportsDatabase;
+begin
+  DB                := TUnitExportsDatabase.Create;
+  try
+    DB.BuiltFor     := 'C:\Projects\A.dproj';
+    DB.Clear;
+    Assert.AreEqual( '', DB.BuiltFor );
+  finally
+    DB.Free;
+  end;
+end;
+
+procedure TTestUsesPlacementTraps.TestDeclarationShapesFromTheReview;
+var
+  A                 : TIdentifierUsageAnalyzer;
+begin
+  A                 := TIdentifierUsageAnalyzer.Create;
+  try
+    A.Analyze( Src( [ 'unit Subject;', 'interface', 'type', '  [ TestFixture ]', '  TFixture = class( TInterfacedObject, IRunner )',
+          '    procedure IRunner.Run = DoRun;', '    procedure DoRun;', '    FA, {$IFDEF X} FB, {$ENDIF} FC: TCell;', '  end;',
+          '  TKind = ( kFirst, kSecond );', 'implementation', 'end.' ] ) );
+    for var sDeclared in [ 'TFixture', 'DoRun', 'FA', 'FB', 'FC', 'TKind', 'kFirst', 'kSecond' ] do
+      Assert.IsTrue( A.InterfaceReferences.IndexOf( sDeclared ) < 0, sDeclared + ' is declared, not referenced' );
+    for var sReferenced in [ 'TInterfacedObject', 'IRunner', 'TCell' ] do
+      Assert.IsTrue( A.InterfaceReferences.IndexOf( sReferenced ) >= 0, sReferenced + ' is referenced' );
+    Assert.IsTrue( A.InterfaceAttributes.IndexOf( 'TestFixture' ) >= 0, 'TestFixture is written as an attribute' );
+  finally
+    A.Free;
+  end;
+end;
+
+procedure TTestUsesPlacementTraps.TestOnlyAWrittenAttributeCountsForItsClass;
+var
+  sReason, sUse     : string;
+begin
+  Assert.IsTrue( PlacementOf( [ 'Streaming', 'type CountAttribute = class end; procedure Persist;' ],
+      [ 'unit Subject;', 'interface', 'const', '  Total = Count;', 'implementation', 'uses Streaming;', 'procedure Local;',
+        'begin', '  Persist;', 'end;', 'end.' ],
+      'Streaming', sReason, sUse ) = usImplementation, 'Count is no attribute: ' + sReason + ' / ' + sUse );
+end;
+
+procedure TTestUsesPlacementTraps.TestMemberChainIsNoUnitQualifier;
+var
+  A                 : TIdentifierUsageAnalyzer;
+  sQualifier        : string;
+begin
+  A                 := TIdentifierUsageAnalyzer.Create;
+  try
+    A.Analyze( Src( [ 'unit Subject;', 'interface', 'implementation', 'uses Controls, SysUtils;', 'procedure Local;', 'begin',
+          '  N := Form.Controls.Count;', '  System.SysUtils.FreeAndNil( Obj );', 'end;', 'end.' ] ) );
+    Assert.IsFalse( A.QualifiedReferences.ContainsKey( 'count' ), 'Form.Controls is a member, not the unit Controls' );
+    Assert.IsTrue( A.QualifiedReferences.TryGetValue( 'freeandnil', sQualifier ), 'System.SysUtils is SysUtils' );
+    Assert.AreEqual( 'System.SysUtils', sQualifier );
+  finally
+    A.Free;
+  end;
+end;
+
+procedure TTestUsesPlacementTraps.TestScanUnitReadsThroughOnReadSource;
+var
+  DB                : TUnitExportsDatabase;
+  sFile             : string;
+begin
+  sFile             := TPath.Combine( TPath.GetTempPath, 'UcmBufferUnit.pas' );
+  TFile.WriteAllText( sFile, 'unit UcmBufferUnit; interface procedure OnDisk; implementation end.' );
+  DB                := TUnitExportsDatabase.Create;
+  try
+    DB.OnReadSource := function( const UnitPath: string; out Source: UTF8String ): Boolean
+      begin
+        Source      := 'unit UcmBufferUnit; interface procedure InTheBuffer; implementation end.';
+        Result      := True;
+      end;
+    DB.ScanUnit( sFile );
+    Assert.IsTrue( HasExport( DB, 'UcmBufferUnit', 'InTheBuffer', ekProcedure ), 'the buffer is read' );
+    Assert.IsFalse( HasExport( DB, 'UcmBufferUnit', 'OnDisk', ekProcedure ), 'not the file' );
+  finally
+    DB.Free;
+    TFile.Delete( sFile );
   end;
 end;
 
@@ -1484,6 +1745,7 @@ initialization
   TDUnitX.RegisterTestFixture( TTestUnitExportsDatabase );
   TDUnitX.RegisterTestFixture( TTestIdentifierUsageAnalyzer );
   TDUnitX.RegisterTestFixture( TTestUsesClauseRefactorer );
+  TDUnitX.RegisterTestFixture( TTestUsesPlacementTraps );
 
 end.
 

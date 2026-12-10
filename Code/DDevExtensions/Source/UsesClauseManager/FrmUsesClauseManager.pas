@@ -255,6 +255,37 @@ begin
   Close;
 end;
 
+/// <summary>True when the exports database was built for the active project, and, when a module is
+/// given that belongs to projects, for one of them; otherwise says so.  Built for another project ( or
+/// left empty by a failed build ), every recommendation would rest on another project's units.</summary>
+/// <param name="AModule">The unit about to be analysed; nil to check the active project only.</param>
+/// <returns>False, after a message, when the database must be built again first.</returns>
+function ExportsDBFitsActiveProject( const AModule: IOTAModule = nil ): Boolean;
+begin
+  var Project       := GetActiveProject;
+  var sBuiltFor     := UsesClauseManagerPlugin.ExportsDB.BuiltFor;
+  Result            := ( Project <> nil ) and ( sBuiltFor <> '' ) and SameText( sBuiltFor, Project.FileName );
+  { In a project group the unit may belong to a project that is not the active one. }
+  if Result and ( AModule <> nil ) and ( AModule.OwnerModuleCount > 0 ) then
+  begin
+    Result          := False;
+    for var I := 0 to AModule.OwnerModuleCount - 1 do
+      if SameText( AModule.OwnerModules[ I ].FileName, sBuiltFor ) then
+        Exit( True );
+    ShowMessage( Format( 'The exports database was built for %s, which this unit is not part of.  Make the '
+      + 'unit''s project active and build it again (Build Database).', [ ExtractFileName( sBuiltFor ) ] ) );
+    Exit;
+  end;
+  if Result then
+    Exit;
+  if sBuiltFor = '' then
+    ShowMessage( 'Build the exports database first (Build Database). Without it every '
+      + 'recommendation would be based on no data.' )
+  else
+    ShowMessage( Format( 'The exports database was built for %s, not the active project.  Build it '
+      + 'again (Build Database) before analysing.', [ ExtractFileName( sBuiltFor ) ] ) );
+end;
+
 procedure TFormUsesClauseManager.btnBuildDBClick( Sender: TObject );
 var
   Project           : IOTAProject;
@@ -304,12 +335,6 @@ begin
   if UsesClauseManagerPlugin = nil then
     Exit;
 
-  if UsesClauseManagerPlugin.ExportsDB.UnitCount = 0 then
-  begin
-    ShowMessage( 'Build the exports database first (Build Database). Without it every '
-      + 'recommendation would be based on no data.' );
-    Exit;
-  end;
 
   // Get current editor
   Module            := ( BorlandIDEServices as IOTAModuleServices ).CurrentModule;
@@ -331,6 +356,9 @@ begin
     ShowMessage( 'No source editor found.' );
     Exit;
   end;
+
+  if not ExportsDBFitsActiveProject( Module ) then
+    Exit;
 
   FCurrentFileName  := SourceEditor.FileName;
 
@@ -599,6 +627,8 @@ begin
     ShowMessage( 'No analysis results. Please analyse a unit first.' );
     Exit;
   end;
+  if not ExportsDBFitsActiveProject then
+    Exit;
 
   if ASelectedOnly then
     SourceEditor    := AnalysedSourceEditor( 'move units' )

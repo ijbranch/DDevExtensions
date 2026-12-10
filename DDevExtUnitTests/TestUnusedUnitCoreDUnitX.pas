@@ -427,7 +427,8 @@ procedure TTestUnusedUnitCore.TestFormWordsKeepNonAsciiLetters;
 begin
   var oWords        := TStringList.Create;
   try
-    CollectFormWords( 'object F: TForm1' + CRLF + '  DataSource = DM' + #$00DC + 'bersicht.ds_2' + CRLF + '  Link = ' + #$00C4 + 'rger' + CRLF + 'end', oWords );
+    CollectFormWords( 'object F: TForm1' + CRLF + '  DataSource = DM' + #$00DC + 'bersicht.ds_2' + CRLF +
+      '  Link = ' + #$00C4 + 'rger' + CRLF + 'end', oWords );
     Assert.AreEqual( 'object|F|TForm1|DataSource|DM' + #$00DC + 'bersicht|ds_2|Link|' + #$00C4 + 'rger|end',
       string.Join( '|', oWords.ToStringArray ) );
   finally

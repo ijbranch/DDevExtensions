@@ -80,7 +80,9 @@ type
   /// why it is a helper here rather than a method on the core class.</remarks>
   TUnitExportsDatabaseIDEHelper = class helper for TUnitExportsDatabase
   public
-    /// <summary>Builds the database by scanning every .pas file in the project's search paths.</summary>
+    /// <summary>Builds the database by scanning every .pas file in the project's search paths, an
+    /// open unit from its editor buffer.  <c>BuiltFor</c> names the project once the build has
+    /// finished; a build that fails leaves the database empty.</summary>
     /// <param name="Project">The project whose options provide the search path.</param>
     /// <param name="OnProgress">Optional callback fired per file (read <c>ProgressFileName</c> for the current file).</param>
     procedure BuildFromSearchPath( Project: IOTAProject; OnProgress: TNotifyEvent );
@@ -133,7 +135,7 @@ var
 implementation
 
 uses
-  IDEUtils, FrmUsesClauseManager, FrmeOptionPageUsesClause;
+  IDEUtils, IdeUnitSource, FrmUsesClauseManager, FrmeOptionPageUsesClause;
 
 { TUnitExportsDatabaseIDEHelper }
 
@@ -149,7 +151,9 @@ begin
   if Project = nil then
     Exit;
 
-  ProjectDir        := ExtractFileDir( Project.FileName );
+  { Taken before the scan: its progress callback pumps messages, and the project may close meanwhile. }
+  var sProjectFile  := Project.FileName;
+  ProjectDir        := ExtractFileDir( sProjectFile );
   Paths             := TStringList.Create;
   SearchPaths       := TStringList.Create;
   try
@@ -166,7 +170,16 @@ begin
       Paths.AddStrings( SearchPaths );
     end;
 
-    BuildFromDirectories( Paths, OnProgress, ProjectDir );
+    { An open unit is read from its editor, so unsaved interface edits count. }
+    OnReadSource    := ReadUnitSource;
+    try
+      BuildFromDirectories( Paths, OnProgress, ProjectDir );
+    except
+      { A partial database would pass for a finished one: leave none. }
+      Clear;
+      raise;
+    end;
+    BuiltFor        := sProjectFile;
   finally
     SearchPaths.Free;
     Paths.Free;

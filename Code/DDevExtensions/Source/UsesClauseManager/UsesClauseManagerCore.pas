@@ -67,6 +67,13 @@ type
     IdentifiersUsedInImplementation: TStringList;
   end;
 
+  /// <summary>Reads a unit's text for <see cref="TUnitExportsDatabase.ScanUnit"/>, so the IDE can
+  /// give an open unit's editor buffer in place of the file on disk.</summary>
+  /// <param name="UnitPath">Full path of the unit.</param>
+  /// <param name="Source">Receives the text as UTF-8 without a BOM.</param>
+  /// <returns>False when the unit can be read neither from an editor nor from disk.</returns>
+  TReadUnitSourceFunc = reference to function( const UnitPath: string; out Source: UTF8String ): Boolean;
+
   /// <summary>
   /// Database of what identifiers each unit exports. Built by scanning the interface
   /// sections of every .pas file found in the project's search path.
@@ -81,6 +88,10 @@ type
     FRTLVCLPriority: TStringList;
     /// <summary>Backing field for <see cref="ProgressFileName"/>.</summary>
     FProgressFileName: string;
+    /// <summary>Backing field for <see cref="BuiltFor"/>.</summary>
+    FBuiltFor: string;
+    /// <summary>Backing field for <see cref="OnReadSource"/>.</summary>
+    FOnReadSource: TReadUnitSourceFunc;
     /// <summary>Populates <see cref="FRTLVCLPriority"/> with the standard preferred-unit ordering.</summary>
     procedure BuildRTLVCLPriority;
   public
@@ -142,6 +153,12 @@ type
     property ProgressFileName: string read FProgressFileName;
     /// <summary>Number of units in the database.</summary>
     property UnitCount: Integer read GetUnitCount;
+    /// <summary>What the database was built for ( the project's file ), set by its builder once a
+    /// build has finished; empty after <see cref="Clear"/>, so a failed or partial build never
+    /// passes for a finished one.  A caller compares it with the project it is about to judge.</summary>
+    property BuiltFor: string read FBuiltFor write FBuiltFor;
+    /// <summary>Reads each unit for <see cref="ScanUnit"/>; when not assigned, the file on disk is read.</summary>
+    property OnReadSource: TReadUnitSourceFunc read FOnReadSource write FOnReadSource;
   end;
 
   /// <summary>One reference to a unit appearing in a uses clause, along with its line number.</summary>
@@ -170,6 +187,17 @@ type
     FInterfaceUsedUnits: TList<TUsedUnitInfo>;
     /// <summary>Units listed in the implementation uses clause.</summary>
     FImplementationUsedUnits: TList<TUsedUnitInfo>;
+    /// <summary>Identifiers the interface section REFERENCES: <see cref="FInterfaceIdentifiers"/>
+    /// without the names it declares ( a routine, parameter, field, property, type or constant ).</summary>
+    FInterfaceReferences: TStringList;
+    /// <summary>Used units the interface section names as a qualifier ( <c>SysUtils.Exception</c> ).</summary>
+    FInterfaceQualifiers: TStringList;
+    /// <summary>Used units the implementation section names as a qualifier.</summary>
+    FImplementationQualifiers: TStringList;
+    /// <summary>Names written as attributes in the interface section ( <c>[TestFixture]</c> ).</summary>
+    FInterfaceAttributes: TStringList;
+    /// <summary>Names written as attributes in the implementation section.</summary>
+    FImplementationAttributes: TStringList;
   public
     /// <summary>Creates the analyser with empty result collections.</summary>
     constructor Create;
@@ -184,8 +212,23 @@ type
     property InterfaceIdentifiers: TStringList read FInterfaceIdentifiers;
     /// <summary>Identifiers detected in the implementation section of the analysed source.</summary>
     property ImplementationIdentifiers: TStringList read FImplementationIdentifiers;
-    /// <summary>Map of identifier -&gt; qualifying unit for "Unit.Identifier" references.</summary>
+    /// <summary>Map of identifier -&gt; qualifying unit for "Unit.Identifier" references.  Only a
+    /// qualifier that names a used unit counts: <c>Self.X</c>, <c>TAlign.alClient</c> or
+    /// <c>Config.MaxItems</c> is no unit reference, and recording one hid a real unqualified use.</summary>
     property QualifiedReferences: TDictionary<string, string> read FQualifiedReferences;
+    /// <summary>Identifiers the interface section references, never the names it declares: a used
+    /// unit that exports <c>Log</c> is not needed by an interface that declares its own
+    /// <c>procedure Log</c>.</summary>
+    property InterfaceReferences: TStringList read FInterfaceReferences;
+    /// <summary>Used units named as a qualifier in the interface section.</summary>
+    property InterfaceQualifiers: TStringList read FInterfaceQualifiers;
+    /// <summary>Used units named as a qualifier in the implementation section.</summary>
+    property ImplementationQualifiers: TStringList read FImplementationQualifiers;
+    /// <summary>Names written as attributes in the interface section: <c>TestFixture</c> for
+    /// <c>[TestFixture]</c>, which is the class <c>TestFixtureAttribute</c>.</summary>
+    property InterfaceAttributes: TStringList read FInterfaceAttributes;
+    /// <summary>Names written as attributes in the implementation section.</summary>
+    property ImplementationAttributes: TStringList read FImplementationAttributes;
     /// <summary>Units found in the interface uses clause.</summary>
     property InterfaceUsedUnits: TList<TUsedUnitInfo> read FInterfaceUsedUnits;
     /// <summary>Units found in the implementation uses clause.</summary>
@@ -352,6 +395,7 @@ begin
   for Pair2 in FIdentifierToUnits do
     Pair2.Value.Free;
   FIdentifierToUnits.Clear;
+  FBuiltFor         := '';
 end;
 
 procedure TUnitExportsDatabase.ScanUnit( const UnitPath: string );
@@ -371,7 +415,16 @@ begin
   end;
 
   try
-    Source          := LoadTextFileToUtf8String( UnitPath, 0 );
+    if Assigned( FOnReadSource ) then
+    begin
+      if not FOnReadSource( UnitPath, Source ) then
+      begin
+        OutputDebugString( PChar( Format( 'UsesClauseManager: skipped %s - its source could not be read', [ UnitPath ] ) ) );
+        Exit;
+      end;
+    end
+    else
+      Source        := LoadTextFileToUtf8String( UnitPath, 0 );
   except
     on E: Exception do
     begin
@@ -857,6 +910,27 @@ begin
   FQualifiedReferences := TDictionary<string, string>.Create;
   FInterfaceUsedUnits := TList<TUsedUnitInfo>.Create;
   FImplementationUsedUnits := TList<TUsedUnitInfo>.Create;
+
+  FInterfaceReferences := TStringList.Create;
+  FInterfaceReferences.CaseSensitive := False;
+  FInterfaceReferences.Sorted := True;
+  FInterfaceReferences.Duplicates := dupIgnore;
+  FInterfaceQualifiers := TStringList.Create;
+  FInterfaceQualifiers.CaseSensitive := False;
+  FInterfaceQualifiers.Sorted := True;
+  FInterfaceQualifiers.Duplicates := dupIgnore;
+  FImplementationQualifiers := TStringList.Create;
+  FImplementationQualifiers.CaseSensitive := False;
+  FImplementationQualifiers.Sorted := True;
+  FImplementationQualifiers.Duplicates := dupIgnore;
+  FInterfaceAttributes := TStringList.Create;
+  FInterfaceAttributes.CaseSensitive := False;
+  FInterfaceAttributes.Sorted := True;
+  FInterfaceAttributes.Duplicates := dupIgnore;
+  FImplementationAttributes := TStringList.Create;
+  FImplementationAttributes.CaseSensitive := False;
+  FImplementationAttributes.Sorted := True;
+  FImplementationAttributes.Duplicates := dupIgnore;
 end;
 
 destructor TIdentifierUsageAnalyzer.Destroy;
@@ -866,6 +940,11 @@ begin
   FQualifiedReferences.Free;
   FInterfaceUsedUnits.Free;
   FImplementationUsedUnits.Free;
+  FInterfaceReferences.Free;
+  FInterfaceQualifiers.Free;
+  FImplementationQualifiers.Free;
+  FInterfaceAttributes.Free;
+  FImplementationAttributes.Free;
   inherited Destroy;
 end;
 
@@ -876,12 +955,17 @@ begin
   FQualifiedReferences.Clear;
   FInterfaceUsedUnits.Clear;
   FImplementationUsedUnits.Clear;
+  FInterfaceReferences.Clear;
+  FInterfaceQualifiers.Clear;
+  FImplementationQualifiers.Clear;
+  FInterfaceAttributes.Clear;
+  FImplementationAttributes.Clear;
 end;
 
 procedure TIdentifierUsageAnalyzer.Analyze( const Source: UTF8String );
 var
   Lexer             : TDelphiLexer;
-  Token, NextToken  : TToken;
+  Token             : TToken;
   InInterface, InImplementation: Boolean;
   InUses            : Boolean;
   CurrentIdentList  : TStringList;
@@ -890,12 +974,185 @@ var
   PrevIdentifier    : string;
   TokenList         : TList<TToken>;
   I                 : Integer;
+  DeclaredNames     : TStringList;
+  InBrackets        : Boolean;
+
+  function LeafOf( const AName: string ): string;
+  begin
+    Result          := Copy( AName, LastDelimiter( '.', AName ) + 1, MaxInt );
+  end;
+
+  { True when a dotted qualifier is a unit-scope name and a unit ( System.SysUtils ): only then may its
+    last part stand for an undotted uses entry ( SysUtils ).  Form.Controls is a member, not Controls. }
+  function IsScopedUnitName( const AQualifier: string ): Boolean;
+  const
+    UNIT_SCOPES: array[ 0..11 ] of string = ( 'System', 'Vcl', 'Winapi', 'Data', 'Xml', 'Soap', 'Web', 'Datasnap',
+      'FireDAC', 'REST', 'IBX', 'Bde' );
+  begin
+    var iDot        := Pos( '.', AQualifier );
+    if iDot = 0 then
+      Exit( False );
+    var sScope      := Copy( AQualifier, 1, iDot - 1 );
+    for var sKnown in UNIT_SCOPES do
+      if SameText( sScope, sKnown ) then
+        Exit( True );
+    Result          := False;
+  end;
+
+  { True when a qualifier written in the code names a unit of either uses clause: in full, by the last
+    part of a dotted entry ( SysUtils for System.SysUtils ), or as a scoped name whose last part is an
+    undotted entry ( System.SysUtils for SysUtils ). }
+  function IsUsedUnit( const AQualifier: string ): Boolean;
+
+    function Names( const AUsed: TUsedUnitInfo ): Boolean;
+    begin
+      Result        := SameText( AQualifier, AUsed.UnitName ) or SameText( AQualifier, LeafOf( AUsed.UnitName ) ) or
+        ( IsScopedUnitName( AQualifier ) and SameText( LeafOf( AQualifier ), AUsed.UnitName ) );
+    end;
+
+  var
+    Used            : TUsedUnitInfo;
+  begin
+    for Used in FInterfaceUsedUnits do
+      if Names( Used ) then
+        Exit( True );
+    for Used in FImplementationUsedUnits do
+      if Names( Used ) then
+        Exit( True );
+    Result          := False;
+  end;
+
+  { Index of the next token after AFrom that is not a directive; TokenList.Count past the end. }
+  function NextCodeIndex( AFrom: Integer ): Integer;
+  begin
+    Result          := AFrom + 1;
+    while ( Result < TokenList.Count ) and ( TokenList[ Result ].Kind = tkDirective ) do
+      Inc( Result );
+  end;
+
+  { Index of the previous token before AFrom that is not a directive; -1 past the start. }
+  function PrevCodeIndex( AFrom: Integer ): Integer;
+  begin
+    Result          := AFrom - 1;
+    while ( Result >= 0 ) and ( TokenList[ Result ].Kind = tkDirective ) do
+      Dec( Result );
+  end;
+
+  { The nearest token that is not a directive, AStep = -1 backwards or +1 forwards; nil past an end. }
+  function CodeAt( AFrom, AStep: Integer ): TToken;
+  var
+    J               : Integer;
+  begin
+    J               := AFrom;
+    while ( J >= 0 ) and ( J < TokenList.Count ) do
+    begin
+      if TokenList[ J ].Kind <> tkDirective then
+        Exit( TokenList[ J ] );
+      Inc( J, AStep );
+    end;
+    Result          := nil;
+  end;
+
+  { Records a qualified reference starting at AIndex, a chain "A.B.C.Name": the longest prefix that
+    names a used unit is the qualifier.  A chain that names none ( Self.X, TAlign.alClient ) is no
+    unit reference at all. }
+  procedure RecordQualifier( AIndex: Integer );
+  var
+    J               : Integer;
+    sChain, sFound  : string;
+    iFound          : Integer;
+  begin
+    sChain          := TokenList[ AIndex ].Value;
+    sFound          := '';
+    iFound          := -1;
+    J               := AIndex;
+    while True do
+    begin
+      var iDot      := NextCodeIndex( J );
+      var iName     := NextCodeIndex( iDot );
+      if ( iName >= TokenList.Count ) or ( TokenList[ iDot ].Kind <> tkDot ) or ( TokenList[ iName ].Kind <> tkIdent ) then
+        Break;
+      if IsUsedUnit( sChain ) then
+      begin
+        sFound      := sChain;
+        iFound      := iName;
+      end;
+      sChain        := sChain + '.' + TokenList[ iName ].Value;
+      J             := iName;
+    end;
+    if iFound < 0 then
+      Exit;
+    FQualifiedReferences.AddOrSetValue( LowerCase( TokenList[ iFound ].Value ), sFound );
+    if InInterface then
+      FInterfaceQualifiers.Add( sFound )
+    else
+      FImplementationQualifiers.Add( sFound );
+  end;
+
+  { True when the interface identifier at AIndex is a name being declared rather than a reference:
+    a routine's or property's name, a name list ending in ":" ( fields, parameters, variables ),
+    or a type or constant declaration ( "TFoo = ", "TFoo<T> = ", "Max = " ). }
+  function IsDeclaredName( AIndex: Integer ): Boolean;
+  var
+    Prev, Next      : TToken;
+    J               : Integer;
+  begin
+    Prev            := CodeAt( AIndex - 1, -1 );
+    Next            := CodeAt( AIndex + 1, +1 );
+    { A method resolution clause, "procedure IFoo.Bar = MyBar;", names the interface it maps. }
+    if ( Prev <> nil ) and ( Prev.Kind in [ tkI_procedure, tkI_function ] ) and ( Next <> nil ) and
+      ( Next.Kind = tkDot ) then
+      Exit( False );
+    if ( Prev <> nil ) and ( Prev.Kind in [ tkI_procedure, tkI_function, tkI_constructor, tkI_destructor,
+      tkI_property, tkI_operator ] ) then
+      Exit( True );
+    if ( Prev <> nil ) and ( Prev.Kind = tkDot ) then
+      Exit( False );
+    { "TFoo = ", also straight after an attribute: "[TestFixture] TFoo = class". }
+    if ( Next <> nil ) and ( Next.Kind in [ tkEqual, tkLessThan ] ) and
+      ( ( Prev = nil ) or ( Prev.Kind in [ tkSemicolon, tkI_type, tkI_const, tkRBracket ] ) ) then
+      Exit( True );
+
+    { An enumeration's members, "TKind = ( kA, kB )". }
+    J               := AIndex;
+    while True do
+    begin
+      var iComma    := PrevCodeIndex( J );
+      var iName     := PrevCodeIndex( iComma );
+      if ( iName < 0 ) or ( TokenList[ iComma ].Kind <> tkComma ) or ( TokenList[ iName ].Kind <> tkIdent ) then
+        Break;
+      J             := iName;
+    end;
+    var iParen      := PrevCodeIndex( J );
+    var iBefore     := PrevCodeIndex( iParen );
+    if ( iBefore >= 0 ) and ( TokenList[ iParen ].Kind = tkLParan ) and ( TokenList[ iBefore ].Kind = tkEqual ) then
+      Exit( True );
+
+    { "A, B, C:" declares all three; "class( TBase, IFoo )" references both.  A directive between
+      them ( an IFDEF around B in "A, B, C: T" ) is stepped over. }
+    J               := AIndex;
+    while True do
+    begin
+      var iComma    := NextCodeIndex( J );
+      var iName     := NextCodeIndex( iComma );
+      if ( iName >= TokenList.Count ) or ( TokenList[ iComma ].Kind <> tkComma ) or ( TokenList[ iName ].Kind <> tkIdent ) then
+        Break;
+      J             := iName;
+    end;
+    Next            := CodeAt( J + 1, +1 );
+    Result          := ( Next <> nil ) and ( Next.Kind = tkColon );
+  end;
+
 begin
   Clear;
 
   // First pass: collect all tokens
   // IMPORTANT: TToken is a class owned by the lexer - don't free lexer until done!
   TokenList         := TList<TToken>.Create;
+  DeclaredNames     := TStringList.Create;
+  DeclaredNames.CaseSensitive := False;
+  DeclaredNames.Sorted := True;
+  DeclaredNames.Duplicates := dupIgnore;
   Lexer             := TDelphiLexer.Create( '', Source );
   try
     while Lexer.NextToken( Token ) do
@@ -913,6 +1170,7 @@ begin
     CurrentIdentList := nil;
     CurrentUnitList := nil;
     PrevIdentifier  := '';
+    InBrackets      := False;
     I               := 0;
 
     while I < TokenList.Count do
@@ -992,37 +1250,46 @@ begin
         Continue;
       end;
 
+      // "[" opens an attribute list ( or a set or an index, whose names are no attribute of a unit's ).
+      if Token.Kind = tkLBracket then
+        InBrackets  := True
+      else if Token.Kind = tkRBracket then
+        InBrackets  := False;
+
       // Collect identifiers outside of uses clauses
       if ( CurrentIdentList <> nil ) and ( Token.Kind = tkIdent ) then
       begin
-        // Check for qualified reference: Identifier.Something
-        if ( I + 1 < TokenList.Count ) and ( TokenList[ I + 1 ].Kind = tkDot ) then
-        begin
-          // This might be a qualified reference like SysUtils.Format
-          // Record it as a qualified reference
-          if I + 2 < TokenList.Count then
-          begin
-            NextToken := TokenList[ I + 2 ];
-            if NextToken.Kind = tkIdent then
-            begin
-              // Record: NextToken.Value came from Token.Value unit
-              FQualifiedReferences.AddOrSetValue( LowerCase( NextToken.Value ), Token.Value );
-            end;
-          end;
+        // The start of a chain "Unit.Name" ( not a later part of one ) may name a used unit.
+        var iPrev   := PrevCodeIndex( I );
+        var iNext   := NextCodeIndex( I );
+        if ( iNext < TokenList.Count ) and ( TokenList[ iNext ].Kind = tkDot ) and
+          not ( ( iPrev >= 0 ) and ( TokenList[ iPrev ].Kind = tkDot ) ) then
+          RecordQualifier( I );
 
-          // Also add the unit name itself as a used identifier
-          CurrentIdentList.Add( Token.Value );
-        end
-        else
-        begin
-          // Regular identifier - add it
-          CurrentIdentList.Add( Token.Value );
-        end;
+        // An attribute's name: first in its brackets or after a comma there ( [Test, Ignore] ).
+        if InBrackets and ( iPrev >= 0 ) and ( TokenList[ iPrev ].Kind in [ tkLBracket, tkComma ] ) then
+          if InInterface then
+            FInterfaceAttributes.Add( Token.Value )
+          else
+            FImplementationAttributes.Add( Token.Value );
+
+        CurrentIdentList.Add( Token.Value );
+        if InInterface then
+          if IsDeclaredName( I ) then
+            DeclaredNames.Add( Token.Value )
+          else
+            FInterfaceReferences.Add( Token.Value );
       end;
 
       Inc( I );
     end;
+
+    { A name the interface declares anywhere is its own, also where it is referenced ( "read FValue" ). }
+    for I := FInterfaceReferences.Count - 1 downto 0 do
+      if DeclaredNames.IndexOf( FInterfaceReferences[ I ] ) >= 0 then
+        FInterfaceReferences.Delete( I );
   finally
+    DeclaredNames.Free;
     TokenList.Free;
     Lexer.Free; // Free lexer AFTER processing all tokens
   end;
@@ -1069,43 +1336,75 @@ var
   Placement         : TUnitPlacement;
   LeafName          : string;
   UsedInInterface, UsedInImplementation: Boolean;
+  InterfaceClauseExports: TStringList;
 
-  // Records in Placement which identifiers of the unit each section uses.  The same rule serves
-  // a unit of either clause, so an implementation-clause unit is no longer judged by a bare name
-  // match that ignored qualified references.
-  procedure CollectUsage( const AUnitName: string );
+  { True when a section names the unit as a qualifier ( SysUtils.Format ). }
+  function QualifiesWith( AQualifiers: TStringList; const AUnitName: string ): Boolean;
   var
     I               : Integer;
+  begin
+    for I := 0 to AQualifiers.Count - 1 do
+      if SameText( AQualifiers[ I ], AUnitName ) or SameText( AQualifiers[ I ], LeafName ) or
+        SameText( Copy( AQualifiers[ I ], LastDelimiter( '.', AQualifiers[ I ] ) + 1, MaxInt ), AUnitName ) then
+        Exit( True );
+    Result          := False;
+  end;
+
+  { True when ANames holds the export, or, for an attribute class, when AAttributes holds the name the
+    attribute is written with ( [TestFixture] is TestFixtureAttribute ).  Only a name written as an
+    attribute counts so: the word "stored" is no use of a StoredAttribute. }
+  function Mentions( ANames, AAttributes: TStringList; const AExport: string ): Boolean;
+  const
+    ATTRIBUTE_SUFFIX = 'Attribute';
+  begin
+    Result          := ANames.IndexOf( AExport ) >= 0;
+    if not Result and ( Length( AExport ) > Length( ATTRIBUTE_SUFFIX ) ) and AExport.EndsWith( ATTRIBUTE_SUFFIX, True ) then
+      Result        := AAttributes.IndexOf( Copy( AExport, 1, Length( AExport ) - Length( ATTRIBUTE_SUFFIX ) ) ) >= 0;
+  end;
+
+  // Records in Placement which identifiers of the unit each section uses.  The same rule serves
+  // a unit of either clause, except for what counts as interface use: a unit moves UP only on
+  // the interface's references ( never a name it declares ) to identifiers no unit of the
+  // interface clause exports.  Moving it up on less could make a circular unit reference ( the
+  // reason it was in the implementation ) or silently rebind a name another unit also exports.
+  procedure CollectUsage( const AUnitName: string; AMovingUp: Boolean );
+  var
     UnitExports     : TList<TUnitExport>;
   begin
     // Qualified references to the unit itself ( SysUtils.Format ).
-    for I := 0 to FUsageAnalyzer.InterfaceIdentifiers.Count - 1 do
-      if SameText( FUsageAnalyzer.InterfaceIdentifiers[ I ], AUnitName ) or
-        SameText( FUsageAnalyzer.InterfaceIdentifiers[ I ], LeafName ) then
-      begin
-        UsedInInterface := True;
-        Placement.IdentifiersUsedInInterface.Add( '(qualified reference)' );
-      end;
-    for I := 0 to FUsageAnalyzer.ImplementationIdentifiers.Count - 1 do
-      if SameText( FUsageAnalyzer.ImplementationIdentifiers[ I ], AUnitName ) or
-        SameText( FUsageAnalyzer.ImplementationIdentifiers[ I ], LeafName ) then
-      begin
-        UsedInImplementation := True;
-        Placement.IdentifiersUsedInImplementation.Add( '(qualified reference)' );
-      end;
+    if QualifiesWith( FUsageAnalyzer.InterfaceQualifiers, AUnitName ) then
+    begin
+      UsedInInterface := True;
+      Placement.IdentifiersUsedInInterface.Add( '(qualified reference)' );
+    end;
+    if QualifiesWith( FUsageAnalyzer.ImplementationQualifiers, AUnitName ) then
+    begin
+      UsedInImplementation := True;
+      Placement.IdentifiersUsedInImplementation.Add( '(qualified reference)' );
+    end;
 
     UnitExports     := ExportsOfUsedUnit( AUnitName, LeafName );
     if UnitExports = nil then
       Exit;
     for var Item in UnitExports do
     begin
-      if ( FUsageAnalyzer.InterfaceIdentifiers.IndexOf( Item.Identifier ) >= 0 ) and
+      if AMovingUp then
+      begin
+        if Mentions( FUsageAnalyzer.InterfaceReferences, FUsageAnalyzer.InterfaceAttributes, Item.Identifier ) and
+          ( InterfaceClauseExports.IndexOf( Item.Identifier ) < 0 ) and
+          IdentifierComesFrom( Item.Identifier, AUnitName, LeafName ) then
+        begin
+          UsedInInterface := True;
+          Placement.IdentifiersUsedInInterface.Add( Item.Identifier );
+        end;
+      end
+      else if Mentions( FUsageAnalyzer.InterfaceIdentifiers, FUsageAnalyzer.InterfaceAttributes, Item.Identifier ) and
         IdentifierComesFrom( Item.Identifier, AUnitName, LeafName ) then
       begin
         UsedInInterface := True;
         Placement.IdentifiersUsedInInterface.Add( Item.Identifier );
       end;
-      if ( FUsageAnalyzer.ImplementationIdentifiers.IndexOf( Item.Identifier ) >= 0 ) and
+      if Mentions( FUsageAnalyzer.ImplementationIdentifiers, FUsageAnalyzer.ImplementationAttributes, Item.Identifier ) and
         IdentifierComesFrom( Item.Identifier, AUnitName, LeafName ) then
       begin
         UsedInImplementation := True;
@@ -1119,7 +1418,20 @@ begin
   FUsageAnalyzer.Analyze( Source );
 
   ResultList        := TList<TUnitPlacement>.Create;
+  InterfaceClauseExports := TStringList.Create;
   try
+    InterfaceClauseExports.CaseSensitive := False;
+    InterfaceClauseExports.Sorted := True;
+    InterfaceClauseExports.Duplicates := dupIgnore;
+    for UsedUnit in FUsageAnalyzer.InterfaceUsedUnits do
+    begin
+      var UnitExports := ExportsOfUsedUnit( UsedUnit.UnitName,
+        Copy( UsedUnit.UnitName, LastDelimiter( '.', UsedUnit.UnitName ) + 1, MaxInt ) );
+      if UnitExports <> nil then
+        for var Item in UnitExports do
+          InterfaceClauseExports.Add( Item.Identifier );
+    end;
+
     // Step 2: For each unit in the interface uses clause, determine optimal placement
     for UsedUnit in FUsageAnalyzer.InterfaceUsedUnits do
     begin
@@ -1131,7 +1443,7 @@ begin
       UsedInInterface := False;
       UsedInImplementation := False;
 
-      CollectUsage( UsedUnit.UnitName );
+      CollectUsage( UsedUnit.UnitName, False );
 
       if UsedInInterface then
       begin
@@ -1167,7 +1479,7 @@ begin
       UsedInInterface := False;
       UsedInImplementation := False;
 
-      CollectUsage( UsedUnit.UnitName );
+      CollectUsage( UsedUnit.UnitName, True );
 
       if UsedInInterface then
       begin
@@ -1185,6 +1497,7 @@ begin
 
     Result          := ResultList.ToArray;
   finally
+    InterfaceClauseExports.Free;
     ResultList.Free;
   end;
 end;

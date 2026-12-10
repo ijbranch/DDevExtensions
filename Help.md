@@ -2779,7 +2779,8 @@ The Uses Clause Manager works in three steps:
 - Scans all units in the project's search paths
 - Parses each unit's interface section to extract exported identifiers
 - Builds a database mapping identifiers to their source units
-- This only needs to be done once (or when search paths change)
+- An open unit is read from its editor, so unsaved interface edits count
+- The database belongs to the project it was built for: Analyse and Apply refuse, and say so, when another project is active (build it again), and a build that fails leaves no half-built database behind
 
 **Step 2: Analyze Current Unit**
 - Parses the current unit with the Delphi lexer
@@ -2791,6 +2792,9 @@ The Uses Clause Manager works in three steps:
 - For each unit in the uses clauses:
   - If ANY identifier from that unit appears in the interface section → recommend **interface**
   - If ALL identifiers appear only in implementation → recommend **implementation**
+- An attribute counts as its class: `[TestFixture]` is a use of the unit exporting `TestFixtureAttribute`
+- A unit of the implementation clause is moved **up** only on stronger evidence, because moving it can make a circular unit reference or rebind a name: the interface must *refer* to one of its identifiers (a name the interface itself declares, such as its own `procedure Log`, does not count), and no unit of the interface clause may export that identifier too
+- `Unit.Name` counts as a use of the unit only when `Unit` is a unit of the uses clauses (`Self.Count` and `TAlign.alClient` are not)
 - Shows clear reasoning for each recommendation
 
 #### Using the Tool
@@ -2866,7 +2870,7 @@ The tool uses the following logic:
 |----------|---------------|
 | Any identifier in interface | Keep in interface uses |
 | All identifiers in implementation only | Move to implementation uses |
-| No identifiers found | Move to implementation (may be unused) |
+| No identifiers found | Left where it is, reason "review manually" (it may be unused, or used in a way a name search cannot see) |
 
 #### Handling Ambiguous Identifiers
 
