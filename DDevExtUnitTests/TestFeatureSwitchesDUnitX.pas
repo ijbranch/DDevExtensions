@@ -39,6 +39,13 @@ type
     /// </summary>
     [ Test ]
     procedure TestFeatureOfAnotherIdeVersionIsNotReported;
+    /// <summary>
+    /// <c>IsFeatureSwitchedOff</c> answers as <c>TFeatureSwitches.IsDisabled</c> does ( case, spaces, quotes, whole
+    /// names only ), so code in a unit's <c>initialization</c> that asks it gets the plug-in registration's answer.
+    /// That the DSU package-cache patch does ask it ( new in 3.26.25 ) is not proved here: it needs the IDE.
+    /// </summary>
+    [ Test ]
+    procedure TestIsFeatureSwitchedOffMatchesTheSwitchParsing;
   end;
 
 implementation
@@ -108,6 +115,15 @@ begin
   finally
     Switches.Free;
   end;
+end;
+
+procedure TTestFeatureSwitches.TestIsFeatureSwitchedOffMatchesTheSwitchParsing;
+begin
+  Assert.IsTrue( IsFeatureSwitchedOff( 'Keybindings; dsufeatures', 'DSUFeatures' ), 'listed, other case' );
+  Assert.IsTrue( IsFeatureSwitchedOff( 'Keybindings DSUFeatures', 'DSUFeatures' ), 'space-separated' );
+  Assert.IsTrue( IsFeatureSwitchedOff( '"Odd Name";DSUFeatures', 'Odd Name' ), 'quoted name' );
+  Assert.IsFalse( IsFeatureSwitchedOff( 'Keybindings;DSUFeaturesX', 'DSUFeatures' ), 'not listed' );
+  Assert.IsFalse( IsFeatureSwitchedOff( '', 'DSUFeatures' ), 'empty value' );
 end;
 
 initialization

@@ -20,7 +20,7 @@
   **TestFileWatcherDUnitX** - 3, **TestHookingDUnitX** - 6, **TestImportHookingDUnitX** - 3
 - Added 2026-11-10: **TestParallelBuildCoreDUnitX** - 42, **TestParallelBuildRunnerDUnitX** - 29
 - Added 2026-11-28: **TestDfmCompareDUnitX** - 6, **TestDfmLinkGuardCoreDUnitX** - 11, **TestDfmLinkCheckDUnitX** - 9, and 7 more in **TestDfmParserDUnitX**
-- **522 tests in total on Win64**, all passing on 2026-12-10 (521, then 519 before the icon path tests, 518, then 512 earlier that day, 506 before that day, 497 before that, 493 on 2026-11-28, 389 on 2026-11-09, 191 on 2026-10-21; `TestHashtableCaseSensitive` was red until the `COMPILERx_UP` defines were resolved, see `STATUS.md`)
+- **523 tests in total on Win64**, all passing on 2026-12-10 (522 before `IsFeatureSwitchedOff`, 521, then 519 before the icon path tests, 518, then 512 earlier that day, 506 before that day, 497 before that, 493 on 2026-11-28, 389 on 2026-11-09, 191 on 2026-10-21; `TestHashtableCaseSensitive` was red until the `COMPILERx_UP` defines were resolved, see `STATUS.md`)
 
 ### New Test Data Files
 - **Binary.dfm** - TImage with PNG binary data (hex bytes in `{...}`)

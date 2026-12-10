@@ -1,6 +1,6 @@
 # DDevExtensions Help Guide
 
-Version 3.26.24 | Comprehensive Feature Reference
+Version 3.26.25 | Comprehensive Feature Reference
 
 ---
 
@@ -41,6 +41,7 @@ Version 3.26.24 | Comprehensive Feature Reference
 | External Mod Monitor | ON | Options (automatic monitoring) |
 | File Cleaner | ON | Automatic |
 | Find Unit Replacement | ON | Ctrl+Shift+A |
+| Force Close the IDE | ON ( 32-bit IDE only ) | Hold Ctrl while closing the IDE ( kills it: desktop and options are not saved ) |
 | Kill dexplore.exe on Exit | ON | Automatic |
 | IDE Path Sorter | ON | Tools menu (below Build Tools...) |
 | Sort Projects in Group | ON | Tools menu (below IDE Path Sorter) |
@@ -915,7 +916,9 @@ Open the linked module ( or add it to the project ), put the link back in the Ob
 
 - It warns; it never changes a file.
 - Binary `.dfm` files are skipped.
-- A linked module that is in no open project cannot be found, so its lost links are not reported.
+- A linked module that is in no open project cannot be found, so its lost links are not reported.  This includes a shared data
+  module that the project reaches only through the search path or a library: the guard does not search the search path, so a
+  link to such a module can still be lost silently.  Add the module to a project of the group to have it checked.
 - Two projects of the group with a module of the same name: the component is looked for in both.
 - Links inside collection items ( an `ActionClients` item's `Action = dmActions.actSave` ) are not seen: a collection is
   compared as one value.
@@ -1739,6 +1742,8 @@ Layer configuration is saved to `LayerConfig.txt` in the application data direct
 
 **Use Case:** Resolves issues where packages aren't reloaded after changes.
 
+**Notes:** Takes effect at the next IDE start ( the cache is read at start-up ).  `DDevExtensions.DisabledFeatures=DSUFeatures` turns it off too ( since 3.26.25 ).  If the IDE's package-cache routines are not found ( a RAD Studio update renamed one ), nothing is patched and the reason goes to the debug output.
+
 ---
 
 ### Disable Source Formatter Hotkey
@@ -1913,6 +1918,22 @@ Since 3.24.16 it watches the folder of every unit in the open projects, not only
 - Better filtering
 - Preview of unit contents
 - Fuzzy matching
+
+---
+
+### Force Close the IDE ( Ctrl + close )
+
+**Purpose:** Ends a 32-bit IDE that is slow or stuck in its shutdown.
+
+**Default:** Always on in the 32-bit IDE; not available in the 64-bit IDE.  No option; `DDevExtensions.DisabledFeatures=DSUFeatures` turns it off.
+
+**How it works:** Hold **Ctrl** while closing the IDE's main window ( the close button, Alt+F4 or File > Exit ).  When the close goes ahead ( every save prompt answered, nothing cancelled ), the IDE process is killed at once.
+
+**Warning:** A kill skips the IDE's own shutdown: the desktop, the IDE options and any other setting saved on exit are NOT saved, and experts and packages are not unloaded.  Holding Ctrl by accident while closing the IDE loses those changes.
+
+Also, when an `OnCloseQuery` or `OnClose` handler raises an exception while the main window closes, the IDE shows the error and asks whether to kill the process.
+
+The close itself is the IDE's own: since 3.26.25 the hook calls the IDE's `TCustomForm.Close` and adds only the two cases above ( it used to replace `Close` for every form with a copy of it ).
 
 ---
 

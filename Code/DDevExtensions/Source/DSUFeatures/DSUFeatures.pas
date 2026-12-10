@@ -36,17 +36,21 @@ implementation
 
 uses
   Winapi.Windows, Winapi.Messages, System.SysUtils, System.Classes, System.Contnrs, Hooking, Vcl.Controls, Vcl.Forms, Vcl.Dialogs,
-  IDEHooks, ToolsAPI, IDEUtils, AppConsts, ImportHooking, Winapi.PsAPI, DesignEditors, System.TypInfo, Vcl.Themes;
+  IDEHooks, ToolsAPI, IDEUtils, AppConsts, ImportHooking, Winapi.PsAPI, DesignEditors, System.TypInfo, FeatureSwitches;
 
 {-----------------------------------------------------------------------------}
 { Close all and Kill IDE                                                      }
 {-----------------------------------------------------------------------------}
 var
-  HookTCustomFormClose: TRedirectCode;
+  /// <summary>
+  /// The trampoline that runs the IDE's own <c>TCustomForm.Close</c> while it is hooked ( Win32 only; nil on
+  /// Win64, where <c>RedirectOrgCall</c> hooks nothing, and when the hook could not be installed ).  Kept after
+  /// an unload, so a reload re-points the jump without building a second trampoline.
+  /// </summary>
+  OrgTCustomFormClose: procedure( Self: TCustomForm );
+  /// <summary>True while <c>TCustomForm.Close</c> jumps to <c>HookedTCustomFormClose</c>.</summary>
+  TCustomFormCloseHooked: Boolean;
   APIHookList       : TJclPeMapImgHooks;
-
-type
-  TOpenForm = class( TForm );
 
 const
   // English
@@ -67,56 +71,32 @@ begin
   end;
 end;
 
-procedure HookedTCustomFormClose( Self: TOpenForm );
-
-  function CloseForm( Self: TOpenForm ): TCloseAction;
-  begin
-    Result          := caNone;
-    with Self do
-      if fsModal in FFormState then
-        ModalResult := mrCancel
-      else if CloseQuery then
-      begin
-        if FormStyle = fsMDIChild then
-          if biMinimize in BorderIcons then
-            Result  := caMinimize
-          else
-            Result  := caNone
-        else
-          Result    := caHide;
-        DoClose( Result );
-        if Result <> caNone then
-        begin
-          // Kept in step with D13's TCustomForm.Close: a styled MDI form/child is hidden
-          // first so the custom border is not painted during the close.
-          if IsCustomStyleActive and ( seBorder in StyleElements ) and
-            ( TStyleManager.FormBorderStyle = fbsCurrentStyle ) and
-            ( ( ( FormStyle = fsMDIForm ) and not IsIconic( Handle ) ) or
-            ( ( FormStyle = fsMDIChild ) and ( WindowState = wsNormal ) ) ) then
-            ShowWindow( Handle, SW_HIDE );
-          if Application.MainForm = Self then
-            Application.Terminate
-          else if Result = caHide then
-            Hide
-          else if Result = caMinimize then
-            WindowState := wsMinimized
-          else
-            Release;
-        end;
-      end;
-  end;
-
+/// <summary>
+/// Replaces <c>TCustomForm.Close</c> for the whole IDE ( Win32 only ).  Every form's close runs the IDE's own
+/// <c>TCustomForm.Close</c> through <c>OrgTCustomFormClose</c>; the main form's close adds two things around it:
+/// with Ctrl held, a close that went ahead kills the process at once ( no desktop, options or expert shutdown ),
+/// and an exception from <c>OnCloseQuery</c> / <c>OnClose</c> offers to kill it.
+/// </summary>
+/// <param name="Self">The form being closed.</param>
+procedure HookedTCustomFormClose( Self: TCustomForm );
 var
   ForceClose        : Boolean;
 begin
   if Self = Application.MainForm then
   begin
     ForceClose      := ssCtrl in KeyboardStateToShiftState;
+    // The main form's close went ahead exactly when Close called Application.Terminate ( its action was not
+    // caNone ).  Terminate only posts WM_QUIT; Terminated turns True when ProcessMessages takes it, so the
+    // messages are processed first ( as this hook always did before the kill ).  A close made when Terminated
+    // was already True says nothing, so it never kills.
+    var bWasTerminated := Application.Terminated;
     try
-      if ( CloseForm( Self ) <> caNone ) and ForceClose then
+      OrgTCustomFormClose( Self );
+      if ForceClose and not bWasTerminated then
       begin
         Application.ProcessMessages;
-        TerminateProcess( GetCurrentProcess, 0 );
+        if Application.Terminated then
+          TerminateProcess( GetCurrentProcess, 0 );
       end;
     except
       on E: EAbort do
@@ -132,7 +112,7 @@ begin
     end;
   end
   else
-    CloseForm( Self );
+    OrgTCustomFormClose( Self );
 end;
 
 {------------------------------------------------------------------------------------}
@@ -279,19 +259,48 @@ const
   sPaletteItemDelegateLoadData = '@Comppalmgr@TComponentPalettePageItemDelegate@LoadData$qqr' + _xp_ + System_Inifiles_TCustomIniFile;
 
   RetCode           : Byte = $C3;
+  CLogPrefix        = 'DDevExtensions: package cache left enabled: ';
 var
   LibDelphiCoreide  : THandle;
+  aNames            : array[ 0..3 ] of PAnsiChar;
+  aProcs            : array[ 0..3 ] of Pointer;
 begin
   { Disable Package and Palette cache }
-  if ReadGlobalRegOption( 'DDevExDisablePackageCache', False ) then
-  begin
-    LibDelphiCoreide := GetModuleHandle( delphicoreide_bpl );
-    InjectCode( DbgStrictGetProcAddress( LibDelphiCoreide, sLoadPackageCache ), @RetCode, 1 );
-    InjectCode( DbgStrictGetProcAddress( LibDelphiCoreide, sSavePackageCache ), @RetCode, 1 );
+  // This runs in the unit's initialization, before RegisterIDEPlugins reads the feature switch, and must: the
+  // package cache is loaded at start-up.  So it asks the switch itself; DisabledFeatures=DSUFeatures stops it too.
+  if IsFeatureSwitchedOff( GetEnvironmentVariable( CDisabledFeaturesVariable ), 'DSUFeatures' ) then Exit;
+  if not ReadGlobalRegOption( 'DDevExDisablePackageCache', False ) then Exit;
 
-    InjectCode( DbgStrictGetProcAddress( LibDelphiCoreide, sPaletteItemDelegateLoadData ), @RetCode, 1 );
-    InjectCode( DbgStrictGetProcAddress( LibDelphiCoreide, sPaletteItemDelegateSaveData ), @RetCode, 1 );
+  LibDelphiCoreide  := GetModuleHandle( delphicoreide_bpl );
+  if LibDelphiCoreide = 0 then
+  begin
+    OutputDebugString( PChar( CLogPrefix + delphicoreide_bpl + ' is not loaded' ) );
+    Exit;
   end;
+
+  aNames[ 0 ]       := sLoadPackageCache;
+  aNames[ 1 ]       := sSavePackageCache;
+  aNames[ 2 ]       := sPaletteItemDelegateLoadData;
+  aNames[ 3 ]       := sPaletteItemDelegateSaveData;
+  // All four are found before any is patched: a cache that is still loaded but no longer saved ( or the reverse ) is
+  // worse than either.  A write that then fails on a later one is only logged; the IDE has no way to undo the others.
+  for var iI := 0 to High( aNames ) do
+  begin
+    aProcs[ iI ]    := DbgStrictGetProcAddress( LibDelphiCoreide, aNames[ iI ] );
+    if aProcs[ iI ] = nil then
+    begin
+      OutputDebugString( PChar( CLogPrefix + string( AnsiString( aNames[ iI ] ) ) + ' not found in ' + delphicoreide_bpl ) );
+      Exit;
+    end;
+  end;
+  for var iI := 0 to High( aProcs ) do
+    if not InjectCode( aProcs[ iI ], @RetCode, 1 ) then
+    begin
+      // Taken first: the string conversions below allocate, and may change it
+      var nError    := Winapi.Windows.GetLastError;
+      OutputDebugString( PChar( Format( 'DDevExtensions: could not patch %s ( error %d )',
+            [ string( AnsiString( aNames[ iI ] ) ), nError ] ) ) );
+    end;
 end;
 
 {-----------------------------------------------------------------------------}
@@ -306,7 +315,19 @@ var
 begin
   if not Unload then
   begin
-    CodeRedirect( @TCustomForm.Close, @HookedTCustomFormClose, HookTCustomFormClose );
+    // Chain-back hook: the IDE's own TCustomForm.Close still does the work.  RedirectOrgCall returns nil on
+    // Win64 ( nothing hooked ) and raises when Close's prologue holds an instruction it cannot move.
+    try
+      if not Assigned( OrgTCustomFormClose ) then
+        @OrgTCustomFormClose := RedirectOrgCall( @TCustomForm.Close, @HookedTCustomFormClose )
+      else
+        RedirectOrg( @TCustomForm.Close, @HookedTCustomFormClose );
+      TCustomFormCloseHooked := Assigned( OrgTCustomFormClose );
+    except
+      on E: Exception do
+        OutputDebugString( PChar( 'DDevExtensions: TCustomForm.Close not hooked ( Ctrl+close kill off ): ' +
+          E.ClassName + ': ' + E.Message ) );
+    end;
 
     LibCoreide      := GetModuleHandle( coreide_bpl );
     LibRtl          := GetModuleHandle( rtl_bpl );
@@ -327,7 +348,9 @@ begin
   else
   begin
     //ReplaceVmtField(TMethodProperty, @TMethodProperty_NewInstance, @TMethodProperty.NewInstance);
-    CodeRestore( HookTCustomFormClose );
+    if TCustomFormCloseHooked then
+      RestoreOrgCall( @TCustomForm.Close, @OrgTCustomFormClose );
+    TCustomFormCloseHooked := False;
     FreeAndNil( APIHookList );
   end;
 end;

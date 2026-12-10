@@ -47,8 +47,6 @@ type
     FSnapshots: TDictionary<TModuleData, TBytes>;
     /// <summary><c>.dfm</c> file name -> its root name ( empty when unreadable ), for one AfterSave only; nil otherwise.</summary>
     FRootNames: TDictionary<string, string>;
-    /// <summary>The Messages pane tab the warnings go to; created on the first warning.</summary>
-    FGroup: IOTAMessageGroup;
 
     /// <summary>Snapshots the module's <c>.dfm</c> before the IDE writes it.</summary>
     /// <param name="Data">The module about to be saved.</param>
@@ -166,7 +164,6 @@ begin
   FModuleScanTimer.Free;
   FModuleNotifier.Free;
   FSnapshots.Free;
-  FGroup            := nil;
   inherited Destroy;
 end;
 
@@ -319,14 +316,13 @@ var
 begin
   try
     if not Supports( BorlandIDEServices, IOTAMessageServices, intfMessages ) then Exit;
-    if FGroup = nil then
-    begin
-      FGroup        := intfMessages.GetGroup( CGroupName );
-      if FGroup = nil then FGroup := intfMessages.AddMessageGroup( CGroupName );
-    end;
+    // Looked up on every message, never kept: the user can close the tab ( or the IDE remove the group )
+    // between two saves, and a kept group would then be a dead one.
+    var intfGroup   := intfMessages.GetGroup( CGroupName );
+    if intfGroup = nil then intfGroup := intfMessages.AddMessageGroup( CGroupName );
     var pLineRef    : Pointer;
-    intfMessages.AddToolMessage( FileName, Text, CGroupName, 0, 0, nil, pLineRef, FGroup );
-    intfMessages.ShowMessageView( FGroup );
+    intfMessages.AddToolMessage( FileName, Text, CGroupName, 0, 0, nil, pLineRef, intfGroup );
+    intfMessages.ShowMessageView( intfGroup );
   except
     // Called from IDE notifications that must not raise; with the Messages pane itself failing, the debug
     // output is the only place left to say it.

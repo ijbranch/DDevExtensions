@@ -28,7 +28,7 @@ VCL and the IDE so they can be tested outside it.
 | `TestVirtTreeHandlerDUnitX.pas` | `VirtTreeHandler` - Win64 property-accessor decoding | 5 (4 on Win32) |
 | `TestInterceptDispatchDUnitX.pas` | `InterceptDispatch` - CompileInterceptor registry and dispatch | 14 |
 | `TestPluginConfigCoreDUnitX.pas` | `PluginConfigCore` - settings load retry, damaged-file classification, temporary names, the per-node merge of the settings file shared by both IDEs and which nodes really changed | 24 |
-| `TestFeatureSwitchesDUnitX.pas` | `FeatureSwitches` - `DDevExtensions.DisabledFeatures` parsing | 5 |
+| `TestFeatureSwitchesDUnitX.pas` | `FeatureSwitches` - `DDevExtensions.DisabledFeatures` parsing | 6 |
 | `TestIDEHashListsDUnitX.pas` | `IDEHashLists` - string hash lists (Win64 hashing) | 5 |
 | `TestVersionInfoKeysDUnitX.pas` | `VersionInfoKeys` - `VerInfo_Keys` split and join, the project-relative icon path | 8 |
 | `TestSimpleXmlDocDUnitX.pas` | `SimpleXmlDoc` - load and save | 4 |
@@ -41,7 +41,7 @@ VCL and the IDE so they can be tested outside it.
 | `TestParallelBuildCoreDUnitX.pas` | `ParallelBuildCore` - `.dproj` resolution, build plan and schedule, command lines, EurekaLog rules | 43 |
 | `TestParallelBuildRunnerDUnitX.pas` | `ParallelBuildRunner` - real processes, co-ordinator, cancel | 29 |
 | `TestStartParameterClassesDUnitX.pas` | `StartParameterClasses` - `.params` file macros round-trip, resolved values stay current | 8 |
-| | **Total** | **522 on Win64 ( 2026-12-10 )** |
+| | **Total** | **523 on Win64 ( 2026-12-10 )** |
 
 Some of these units are not RTL-only cores (`VirtTreeHandler`, `FrmExcelExport`, `Hooking`, `ImportHooking`, `FileWatcher`):
 the fixtures test them in-process without the IDE.
@@ -189,7 +189,7 @@ This copies 5 production DFM files from `E:\DBiWorkflow Development` to `TestDat
 
 ## Test Results
 
-**✅ All 41 DFM-parser tests passing** (522 tests across the whole suite on Win64, all passing, 2026-12-10):
+**✅ All 41 DFM-parser tests passing** (523 tests across the whole suite on Win64, all passing, 2026-12-10):
 - Synthetic test cases covering all DFM features
 - Real-world production DFM files from DBiWorkflow (5 files, 67 KB total)
 

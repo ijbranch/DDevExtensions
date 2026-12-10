@@ -32,6 +32,8 @@ const
     'OldPalette', 'ParallelBuild', 'PathCompactor', 'ProjectDesktopState', 'ProjectGroupSorter', 'ProjectMgrShortCuts',
     'ProjectSettingsSetVersioninfo', 'ReloadFiles', 'StartParameter', 'StartParameterTeam', 'StrucViewSearch',
     'TodoAggregator', 'UnitSelector', 'UnreachableCodeDetector', 'UnusedUnitDetector', 'UsesClauseManager' );
+  /// <summary>The environment variable that lists the features switched off for this session.</summary>
+  CDisabledFeaturesVariable = 'DDevExtensions.DisabledFeatures';
 
 type
   /// <summary>The set of features switched off for this session.</summary>
@@ -62,10 +64,30 @@ type
     function UnknownNames: TArray<string>;
   end;
 
+/// <summary>
+/// Whether <paramref name="DisabledList"/> switches <paramref name="FeatureName"/> off, parsed exactly as
+/// <see cref="TFeatureSwitches"/> parses it.  For code that runs before the plug-ins are registered ( a unit's
+/// <c>initialization</c> ) and must honour the same switch.
+/// </summary>
+/// <param name="DisabledList">The value of <see cref="CDisabledFeaturesVariable"/> ( may be empty ).</param>
+/// <param name="FeatureName">The feature's switch name, as registered.</param>
+/// <returns>True when the feature is listed.</returns>
+function IsFeatureSwitchedOff( const DisabledList, FeatureName: string ): Boolean;
+
 implementation
 
 uses
   System.SysUtils;
+
+function IsFeatureSwitchedOff( const DisabledList, FeatureName: string ): Boolean;
+begin
+  var Switches      := TFeatureSwitches.Create( DisabledList );
+  try
+    Result          := Switches.IsDisabled( FeatureName );
+  finally
+    Switches.Free;
+  end;
+end;
 
 constructor TFeatureSwitches.Create( const DisabledList: string );
 begin

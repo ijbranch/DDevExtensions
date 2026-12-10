@@ -140,7 +140,7 @@ procedure RegisterIDEPlugins;
 var
   DisabledPlugins   : TFeatureSwitches;
 begin
-  DisabledPlugins   := TFeatureSwitches.Create( GetEnvironmentVariable( 'DDevExtensions.DisabledFeatures' ) );
+  DisabledPlugins   := TFeatureSwitches.Create( GetEnvironmentVariable( CDisabledFeaturesVariable ) );
   try
     if not DisabledPlugins.IsDisabled( 'DSUFeatures' ) then
       RegisterLateLoader( FrmeOptionPageDSUFeatures.InitPlugin );
