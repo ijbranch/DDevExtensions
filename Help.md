@@ -1,6 +1,6 @@
 # DDevExtensions Help Guide
 
-Version 3.26.22 | Comprehensive Feature Reference
+Version 3.26.23 | Comprehensive Feature Reference
 
 ---
 
@@ -84,7 +84,7 @@ The 32-bit IDE host (`bin\bds.exe`) is unchanged and remains the primary target 
 - Compile Interceptor: `CompileInterceptorWx64.dll` is built but never loaded (Compile Progress registers no interceptor on Win64), and its `InitCompileInterceptor` exits before patching the compiler's callback table
 - Compile Backup: no backup is written
 - Start Parameter Manager: the parameter list is shown on the toolbar, but the selected parameters are not passed to the program being run (they are applied through `TDebugger.Run` / `GetRunParams` redirects, which `RedirectOrgCall` leaves uninstalled on Win64)
-- Find Unit / Use Unit Replacement Dialog: the IDE's own dialogs stay in use (the `TViewDialog` and Use Unit command redirects are not installed)
+- Find Unit / Use Unit Replacement Dialog: the IDE's own dialogs stay in use (the `TViewDialog` and Use Unit command redirects are not installed); since 3.26.23 its option is shown disabled there and labelled "( 32-bit IDE only )"
 - Tab closing the Code Insight list (`CodeInsightHandling`)
 - Chain-back callers of `RedirectOrgCall` / `CodeRedirect` — hooks whose replacement calls the original function still need a trampoline that does not port to Win64, so they remain inactive.
 
@@ -181,7 +181,7 @@ DDevExtensions stores settings in:
 
 The features' settings share one XML file per IDE version, `DDevExtensions<n>.xml` (for example `DDevExtensions37.xml` for Delphi 13), with one node per feature (`KeyBindings`, `CompileProgress`, ...).  A per-feature file of an older build (e.g. `KeyBindings37.xml`) is migrated into it once and deleted.  Other files kept there: `LibraryPathBackups<n>.v2.xml` (the IDE Path Sorter and Path Compactor backup history), `LayerConfig.txt` (the Dependency Viewer's layers) and `Win64Shutdown.log`.
 
-Since 3.24.16 the settings file is saved by writing a uniquely named temporary file and replacing the original, so a crash cannot truncate it and the 32-bit and 64-bit IDEs cannot collide.  On load it gets brief retries (the other IDE may be saving it).  A file that opens but will not parse is moved aside as `<file>.corrupt-<yyyymmdd-hhnnss>` with one warning, and the defaults are used; a file that cannot be opened at all is left untouched and saving is blocked for the session, so your settings are never overwritten with defaults.
+Since 3.24.16 the settings file is saved by writing a uniquely named temporary file and replacing the original, so a crash cannot truncate it and the 32-bit and 64-bit IDEs cannot collide.  On load it gets brief retries (the other IDE may be saving it).  A file that opens but will not parse is moved aside as `<file>.corrupt-<yyyymmdd-hhnnss>` with one warning, and the defaults are used; a file that cannot be opened at all is left untouched and saving is blocked for the session, so your settings are never overwritten with defaults.  Since 3.26.23 a save writes only the feature nodes this IDE changed since its last save and takes every other node from the file as it is on disk ( read under a named mutex, so the two IDEs save one at a time ): with both IDEs open, a change made in one is no longer reverted by the next save in the other.  A feature node counts as changed only when its content differs from what this IDE last loaded or saved, so pressing OK in the options dialog does not push back a page you only looked at.  Two IDEs changing the SAME feature still give the last save, and an IDE running a build older than 3.26.23 still saves all its settings unmerged.  If the file on disk cannot be read, or is not valid UTF-8, the save writes this IDE's settings whole, as before.
 
 ---
 
@@ -1901,6 +1901,8 @@ Since 3.24.16 it watches the folder of every unit in the open projects, not only
 **Default:** ON
 
 **Access:** File > Use Unit (Ctrl+Shift+A)
+
+**Platform:** 32-bit IDE only.  In the 64-bit IDE the replacement cannot be installed, and since 3.26.23 the option is shown disabled and labelled "( 32-bit IDE only )".
 
 #### Enhancements
 

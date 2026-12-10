@@ -1739,7 +1739,7 @@ begin
     for I := 0 to ListView.Columns.Count - 1 do
       AddChild( 'Column' ).Attributes[ 'Width' ] := ListView.Columns[ I ].Width;
   end;
-  Configuration.Modified;
+  Configuration.Modified( 'FileSelector' );
 end;
 
 procedure TFormFileSelector.LoadSettings;

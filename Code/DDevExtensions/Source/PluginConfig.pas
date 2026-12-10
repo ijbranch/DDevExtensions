@@ -106,8 +106,33 @@ type
     /// overwrite the user's only copy, so <see cref="Save"/> does nothing for the rest of the session.
     /// </summary>
     FSaveBlocked: Boolean;
+    /// <summary>
+    /// Names of the root's children changed in this session since its last save ( sorted, no duplicates, case
+    /// ignored ).  <see cref="Save"/> writes these from this IDE's document and every other child from the file on
+    /// disk, so the other-bitness IDE's changes are not reverted.
+    /// </summary>
+    FChangedNodes: TStringList;
+    /// <summary>
+    /// This IDE's whole document as it was last loaded or saved, in the XML backend's own layout; empty when unknown.
+    /// <see cref="Save"/> counts a marked node as changed only if its text differs from this, because an options
+    /// page's OK marks every page it showed.
+    /// </summary>
+    FBaseline: string;
+    /// <summary>This IDE's whole document as the XML backend writes it; empty when it cannot be written or read back.</summary>
+    /// <returns>The document text.</returns>
+    function DocumentText: string;
     /// <summary>Starts a new, empty document with a <c>DDevExtensions</c> root element.</summary>
     procedure NewDocument;
+    /// <summary>
+    /// Rewrites <paramref name="TempName"/> ( this IDE's document, just saved ) as its merge with the settings file
+    /// on disk ( <see cref="PluginConfigCore.MergeSettingsXml"/> ).  Leaves it as it is when there is no file on
+    /// disk, when that file cannot be read, or when the merged text would not load.
+    /// </summary>
+    /// <param name="TempName">The temporary file holding this IDE's whole document.</param>
+    /// <param name="Ours">That file's text, as read back; empty when it could not be read, which skips the merge.</param>
+    /// <param name="OursBom">True when that file starts with a UTF-8 byte order mark.</param>
+    /// <exception cref="EStreamError">The temporary file could not be rewritten.</exception>
+    procedure MergeWithDisk( const TempName, Ours: string; OursBom: Boolean );
     /// <summary>
     /// Handles a settings file that failed to load.  A damaged file (opened, but would not parse) is moved aside;
     /// a file that could not be opened is left alone and saving is blocked for the session.  Warns once.
@@ -138,8 +163,14 @@ type
     /// <param name="NodeName">Name of the child element to find or add.</param>
     /// <returns>The existing or newly added child node.</returns>
     class function GetNode( ParentNode: IXmlNode; const NodeName: string ): IXmlNode; overload;
-    /// <summary>Marks the document dirty; saves immediately if no <see cref="BeginUpdate"/> is active.</summary>
-    procedure Modified;
+    /// <summary>
+    /// Marks the root's child <paramref name="NodeName"/> changed and the document dirty; saves immediately if no
+    /// <see cref="BeginUpdate"/> is active.  Only the children named here are written from this document: the
+    /// other children are taken from the file on disk at the save.
+    /// </summary>
+    /// <param name="NodeName">Name of the root's child that was changed.</param>
+    /// <exception cref="EInOutError">The save could not replace the settings file ( see <see cref="Save"/> ).</exception>
+    procedure Modified( const NodeName: string );
 
     /// <summary>Saves the document to a specific path without changing <see cref="Filename"/>.</summary>
     /// <param name="AFilename">Path of the file to write.</param>
@@ -150,7 +181,10 @@ type
     procedure LoadFromFile( const AFilename: string );
     /// <summary>
     /// Saves the document to <see cref="Filename"/> through a temporary file that then replaces it in one step,
-    /// so a crash mid-save cannot truncate the settings.  Does nothing while saving is blocked after a failed load.
+    /// so a crash mid-save cannot truncate the settings.  Children changed in this session are written from this
+    /// document and every other child from the file on disk, read under a named mutex shared by every IDE that uses
+    /// the same settings file, so the 32-bit and 64-bit IDE do not revert each other's changes.  Does nothing while
+    /// saving is blocked after a failed load.
     /// </summary>
     /// <exception cref="EInOutError">The finished temporary file could not replace the settings file.</exception>
     procedure Save;
@@ -171,13 +205,18 @@ function Configuration: TConfiguration;
 implementation
 
 uses
-  Winapi.Windows, FrmDDevExtOptions, IDEUtils, IDEHooks, Main;
+  Winapi.Windows, System.Hash, FrmDDevExtOptions, IDEUtils, IDEHooks, Main;
 
 const
   /// <summary>How many times <see cref="TConfiguration.LoadFromFile"/> tries to open and parse the settings file.</summary>
   SettingsLoadAttempts = 4;
   /// <summary>Pause between those attempts; 3 pauses of 150 ms keep the total under a second.</summary>
   SettingsLoadRetryDelayMs = 150;
+  /// <summary>
+  /// How long <see cref="TConfiguration.Save"/> waits for the other IDE's save to finish.  A save takes
+  /// milliseconds; past this the save goes ahead without the lock rather than hang the IDE.
+  /// </summary>
+  SettingsLockTimeoutMs = 5000;
 
 var
   GlobalConfiguration: TConfiguration;
@@ -255,7 +294,7 @@ procedure TPluginConfig.Save;
 begin
   Configuration.GetNode( FRootNodeName ).ChildNodes.Clear;
   SaveToXml( Configuration.GetNode( FRootNodeName ) );
-  Configuration.Modified;
+  Configuration.Modified( FRootNodeName );
 end;
 
 procedure TPluginConfig.SaveToXml( Node: IXmlNode );
@@ -400,9 +439,63 @@ end;
 
 { TConfiguration }
 
+/// <summary>Takes the named mutex that serialises saves of one settings file across IDE processes.</summary>
+/// <param name="FileName">The settings file.</param>
+/// <returns>The mutex handle, owned; 0 when it could not be created or not had in time ( the save goes on without it ).</returns>
+function AcquireSettingsLock( const FileName: string ): THandle;
+begin
+  // A hash of the path: a kernel object name may hold no backslash after its namespace prefix, and must stay under
+  // MAX_PATH however long the AppData path is
+  Result            := CreateMutex( nil, False, PChar( 'Local\DDevExtensions.Settings.' +
+    THashSHA2.GetHashString( AnsiLowerCase( FileName ) ) ) );
+  if Result = 0 then
+    Exit;
+  case WaitForSingleObject( Result, SettingsLockTimeoutMs ) of
+    WAIT_OBJECT_0, WAIT_ABANDONED:
+      ; // owned ( abandoned: the other IDE died mid-save, and its atomic replace left a whole file )
+  else
+    CloseHandle( Result );
+    Result          := 0;
+  end;
+end;
+
+/// <summary>Releases and closes a mutex taken by <see cref="AcquireSettingsLock"/>.</summary>
+/// <param name="Lock">The handle; 0 does nothing.</param>
+procedure ReleaseSettingsLock( Lock: THandle );
+begin
+  if Lock <> 0 then
+  begin
+    ReleaseMutex( Lock );
+    CloseHandle( Lock );
+  end;
+end;
+
+/// <summary>Reads a UTF-8 file, without its byte-order mark.</summary>
+/// <param name="FileName">The file.</param>
+/// <param name="HasBom">True when the file starts with a UTF-8 byte-order mark.</param>
+/// <returns>The text.</returns>
+/// <exception cref="EStreamError">The file could not be opened or read.</exception>
+function ReadUtf8File( const FileName: string; out HasBom: Boolean ): string;
+begin
+  var Bytes: TBytes;
+  var Stream        := TFileStream.Create( FileName, fmOpenRead or fmShareDenyNone );
+  try
+    SetLength( Bytes, Stream.Size );
+    Stream.ReadBuffer( Bytes, Length( Bytes ) );
+  finally
+    Stream.Free;
+  end;
+  HasBom            := ( Length( Bytes ) >= 3 ) and ( Bytes[ 0 ] = $EF ) and ( Bytes[ 1 ] = $BB ) and ( Bytes[ 2 ] = $BF );
+  if HasBom then
+    Result          := TEncoding.UTF8.GetString( Bytes, 3, Length( Bytes ) - 3 )
+  else
+    Result          := TEncoding.UTF8.GetString( Bytes );
+end;
+
 constructor TConfiguration.Create;
 begin
   inherited Create;
+  FChangedNodes     := TStringList.Create( dupIgnore, True, False );
   NewDocument;
 end;
 
@@ -439,6 +532,7 @@ end;
 destructor TConfiguration.Destroy;
 begin
   FXml              := nil;
+  FChangedNodes.Free;
   inherited Destroy;
 end;
 
@@ -498,11 +592,36 @@ begin
   else
     NewDocument;
   FXml.Options      := FXml.Options + [ doNodeAutoIndent ];
+  FChangedNodes.Clear;
+  FBaseline         := DocumentText;
   FModified         := False;
 end;
 
-procedure TConfiguration.Modified;
+function TConfiguration.DocumentText: string;
 begin
+  Result            := '';
+  if Filename = '' then
+    Exit;
+  var TempName      := TempFileNameFor( Filename );
+  try
+    try
+      ForceDirectories( ExtractFileDir( TempName ) );
+      FXml.SaveToFile( TempName );
+      var HasBom: Boolean;
+      Result        := ReadUtf8File( TempName, HasBom );
+    except
+      // No baseline only means every marked node counts as changed, as before the merge existed
+      on E: Exception do
+        OutputDebugString( PChar( 'PluginConfig: no settings baseline - ' + E.ClassName + ': ' + E.Message ) );
+    end;
+  finally
+    System.SysUtils.DeleteFile( TempName );
+  end;
+end;
+
+procedure TConfiguration.Modified( const NodeName: string );
+begin
+  FChangedNodes.Add( NodeName );
   FModified         := True;
   if ( Filename <> '' ) and ( FUpdateLock = 0 ) then
     Save;
@@ -515,15 +634,86 @@ begin
     Exit;
 
   ForceDirectories( ExtractFileDir( Filename ) );
-  var TempName      := TempFileNameFor( Filename );
+  // One save at a time across the IDEs: the other one must not replace the file between our read and our write
+  var Lock          := AcquireSettingsLock( Filename );
   try
-    FXml.SaveToFile( TempName );
-  except
-    System.SysUtils.DeleteFile( TempName );
-    raise;
+    var TempName    := TempFileNameFor( Filename );
+    var Ours        := '';
+    try
+      FXml.SaveToFile( TempName );
+      var OursBom   := False;
+      try
+        Ours        := ReadUtf8File( TempName, OursBom );
+      except
+        // Not valid UTF-8 ( a file declaring another encoding ): write ours whole, as before the merge existed
+        on E: EEncodingError do
+          OutputDebugString( PChar( 'PluginConfig: settings not merged, ours not UTF-8 - ' + E.Message ) );
+        // Could not read back what was just written: still write it, unmerged
+        on E: EStreamError do
+          OutputDebugString( PChar( 'PluginConfig: settings not merged, ours unreadable - ' + E.Message ) );
+      end;
+      MergeWithDisk( TempName, Ours, OursBom );
+    except
+      System.SysUtils.DeleteFile( TempName );
+      raise;
+    end;
+    ReplaceFileAtomically( TempName, Filename );
+    FBaseline       := Ours;
+  finally
+    ReleaseSettingsLock( Lock );
   end;
-  ReplaceFileAtomically( TempName, Filename );
+  FChangedNodes.Clear;
   FModified         := False;
+end;
+
+procedure TConfiguration.MergeWithDisk( const TempName, Ours: string; OursBom: Boolean );
+begin
+  if ( Ours = '' ) or not FileExists( Filename ) then
+    Exit;
+  var Disk: string;
+  var DiskBom: Boolean;
+  try
+    Disk            := ReadUtf8File( Filename, DiskBom );
+  except
+    // Cannot read the other IDE's copy: write ours whole, as before, rather than lose this IDE's change
+    on E: EStreamError do
+    begin
+      OutputDebugString( PChar( 'PluginConfig: settings not merged, ' + Filename + ' unreadable - ' + E.Message ) );
+      Exit;
+    end;
+    // Not valid UTF-8 ( hand-edited in an ANSI editor, or another encoding declared ): the same
+    on E: EEncodingError do
+    begin
+      OutputDebugString( PChar( 'PluginConfig: settings not merged, ' + Filename + ' not UTF-8 - ' + E.Message ) );
+      Exit;
+    end;
+  end;
+  // A node an options page's OK marked but did not alter is not ours to impose on the other IDE's newer copy
+  var Merged        := MergeSettingsXml( Ours, Disk, ChangedSettingsNodes( Ours, FBaseline, FChangedNodes.ToStringArray ) );
+  if Merged = Ours then
+    Exit;
+
+  var Bytes         := TEncoding.UTF8.GetBytes( Merged );
+  if OursBom then
+    Bytes           := TEncoding.UTF8.GetPreamble + Bytes;
+  var Stream        := TFileStream.Create( TempName, fmCreate );
+  try
+    Stream.WriteBuffer( Bytes, Length( Bytes ) );
+  finally
+    Stream.Free;
+  end;
+
+  // The disk copy passed the text scan; still write nothing the loader would then reject
+  var Valid         := False;
+  try
+    Valid           := LoadXmlDocument( TempName ).DocumentElement <> nil;
+  except
+    // Any parser failure means "not valid": the XML backend's exception classes are not part of its interface
+    on E: Exception do
+      OutputDebugString( PChar( 'PluginConfig: merged settings rejected, writing ours - ' + E.ClassName + ': ' + E.Message ) );
+  end;
+  if not Valid then
+    FXml.SaveToFile( TempName );
 end;
 
 procedure TConfiguration.SaveToFile( const AFilename: string );

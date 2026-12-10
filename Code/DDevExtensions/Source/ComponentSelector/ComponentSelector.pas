@@ -199,6 +199,14 @@ type
     function GetOptionPages: TTreePage; virtual;
     /// <summary>Loads the toolbar geometry, options and hotkey from the registry.</summary>
     procedure LoadToolbarConfig;
+    /// <summary>
+    /// Forgets the toolbar or the search edit when it is freed by someone else: the toolbar is owned by the IDE main
+    /// form, and freeing it frees the edit parented to it, so a main form torn down before this feature is unloaded
+    /// would otherwise leave <see cref="Destroy"/> saving through freed objects.
+    /// </summary>
+    /// <param name="AComponent">The component being inserted or removed.</param>
+    /// <param name="Operation">opInsert or opRemove.</param>
+    procedure Notification( AComponent: TComponent; Operation: TOperation ); override;
   public
     /// <summary>Creates the controller, registering hooks, options page and IDE action.</summary>
     /// <param name="AOwner">Owner component, typically the IDE main form.</param>
@@ -316,7 +324,6 @@ begin
   inherited Create( AOwner );
 
   GlobalComponentSelectorCtrl := Self;
-  TFormOptions.RegisterPages( GetOptionPages );
   FHotkeyAction     := TAction.Create( nil );
   FHotkeyAction.OnExecute := ExecuteHotkeyAction;
   FCompObjects      := TObjectList.Create;
@@ -327,6 +334,8 @@ begin
     if Supports( BorlandIDEServices, INTAServices, Services ) then
       FHotkeyAction.ActionList := Services.ActionList;
     FToolBar        := NewToolBar( Self, 'ToolBarDDevExtensionsComponentSelector', 'ComponentSelector', False );
+    // Owned by the main form, not by us ( see Notification )
+    FToolBar.FreeNotification( Self );
 
     FEdit           := TDropDownEdit.Create( Self );
     FEdit.Name      := 'EditDDevExtensionsComponentSelector';
@@ -357,12 +366,26 @@ begin
     // Only after the load: setting a check box from the registry fires its OnClick, and OptionsChanged would
     // save the defaults ( hotkey 0 included ) over the values still to be read.  The list is built at drop-down.
     FEdit.OnOptionsChanged := OptionsChanged;
+    // Only with the toolbar: the page reads and writes the toolbar and the edit, which do not exist without it
+    TFormOptions.RegisterPages( GetOptionPages );
+  end;
+end;
+
+procedure TComponentSelector.Notification( AComponent: TComponent; Operation: TOperation );
+begin
+  inherited Notification( AComponent, Operation );
+  if Operation = opRemove then
+  begin
+    if AComponent = FToolBar then
+      FToolBar      := nil
+    else if AComponent = FEdit then
+      FEdit         := nil;
   end;
 end;
 
 destructor TComponentSelector.Destroy;
 begin
-  if Assigned( FToolBar ) then
+  if Assigned( FToolBar ) and Assigned( FEdit ) then
     SaveToolbarConfig;
   GlobalComponentSelectorCtrl := nil;
   FHotkeyAction.Free; // must be destroyed after SaveToolbarConfig

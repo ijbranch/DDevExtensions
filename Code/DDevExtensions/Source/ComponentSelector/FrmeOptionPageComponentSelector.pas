@@ -72,6 +72,9 @@ end;
 
 procedure TFrameOptionPageComponentSelector.LoadData;
 begin
+  // The toolbar may be gone ( freed with the IDE main form ): nothing to show or set then
+  if ( FComponentSelector.ToolBar = nil ) or ( FComponentSelector.Edit = nil ) then
+    Exit;
   cbxActive.Checked := FComponentSelector.ToolBar.Visible;
   cbxSimpleSearch.Checked := FComponentSelector.Edit.CheckBoxSimpleSearch.Checked;
   cbxSortByPalette.Checked := FComponentSelector.Edit.CheckBoxPaletteSort.Checked;
@@ -82,6 +85,9 @@ end;
 
 procedure TFrameOptionPageComponentSelector.SaveData;
 begin
+  // The toolbar may be gone ( freed with the IDE main form ): nothing to show or set then
+  if ( FComponentSelector.ToolBar = nil ) or ( FComponentSelector.Edit = nil ) then
+    Exit;
   FComponentSelector.ToolBar.Visible := cbxActive.Checked;
   FComponentSelector.Edit.CheckBoxSimpleSearch.Checked := cbxSimpleSearch.Checked;
   FComponentSelector.Edit.CheckBoxPaletteSort.Checked := cbxSortByPalette.Checked;

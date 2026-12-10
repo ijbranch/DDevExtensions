@@ -324,9 +324,9 @@ begin
           HookTDelphiCommands_FileUseUnitCommandExecute );
     end
     else
-      // The IDE command symbol could not be resolved (e.g. on Win64), so the hook
-      // cannot be installed - but still record the choice so the persisted state
-      // matches the UI instead of silently reverting on next load.
+      // The IDE command symbol could not be resolved, so the hook cannot be installed - but still record the
+      // choice so the persisted state matches the UI instead of silently reverting on next load.  ( On Win64 the
+      // hook is never live either way: CodeRedirect does nothing there, and the option page says so. )
       FReplaceUseUnit := Value;
   end;
 end;
@@ -349,6 +349,13 @@ begin
 {$IFEND}
   hkFindUseUnit.HotKey := FUnitSelectorConfig.FindUseUnitHotKey;
   chkReplaceUseUnit.Checked := FUnitSelectorConfig.ReplaceUseUnit;
+{$IFDEF CPUX64}
+  // CodeRedirect is a deliberate no-op on Win64, so the IDE's own Use Unit dialog always opens here.  The setting
+  // is shared with the 32-bit IDE, so it is shown ( and saved unchanged ) but cannot be changed from this IDE.
+  chkReplaceUseUnit.Enabled := False;
+  chkReplaceUseUnit.Caption := 'Replace "Use Unit..." by Find/Use Unit dialog ( 32-bit IDE only )';
+  chkReplaceUseUnit.Width := pnlClient.ClientWidth - 2 * chkReplaceUseUnit.Left; // alone on its row
+{$ENDIF CPUX64}
 end;
 
 procedure TFrameOptionPageUnitSelector.SaveData;

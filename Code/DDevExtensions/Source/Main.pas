@@ -18,7 +18,7 @@ unit Main;
 /// <remarks>
 /// <para><b>Lifecycle:</b> <see cref="InstallHooks"/> is called from the
 /// package <c>Register</c> entry point. It initialises <see cref="AppDataDirectory"/>,
-/// hooks <c>SysUtils.FinalizePackage</c> (so unloaded design packages have
+/// in builds with the Old Palette ( 10.2 and older ) hooks <c>SysUtils.FinalizePackage</c> (so unloaded design packages have
 /// their components removed from <see cref="ComponentManager.RegisteredComponents"/>),
 /// then runs the expert-loader queue. After the IDE main form becomes visible
 /// the <c>Splash</c> unit calls <see cref="IDELoaded"/>, which builds the
@@ -276,9 +276,12 @@ begin
   InitAppDataDirectory;
   DataModuleImages  := TDataModuleImages.Create( nil );
 
+{$IFDEF NEED_COMPONENTMANAGER}
+  // Only the component registry needs it ( see DelphiExtension.inc ); UninstallHooks restores it only when set
   OrgFinalizePackage := @FinalizePackage;
   if Assigned( OrgFinalizePackage ) then
     CodeRedirect( OrgFinalizePackage, @HookedFinalizePackage, HookFinalizePackage );
+{$ENDIF NEED_COMPONENTMANAGER}
 
   Configuration.BeginUpdate;
   try

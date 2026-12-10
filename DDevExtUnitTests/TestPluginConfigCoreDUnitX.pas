@@ -77,12 +77,78 @@ type
     /// <summary>An empty file is unreadable, and the parser is not run on it.</summary>
     [ Test ]
     procedure TestEmptyFileIsUnreadable;
+    /// <summary>
+    /// With both IDEs open, the node this IDE changed is written from its document and every other node from the
+    /// disk copy, so the other IDE's change to another feature survives this save ( it was reverted: the whole
+    /// in-memory document was written ).  The changed name matches without regard to case.
+    /// </summary>
+    [ Test ]
+    procedure TestMergeKeepsOtherIdesChangeToAnotherNode;
+    /// <summary>A node only the disk copy has ( a feature first saved by the other IDE ) is kept, after ours.</summary>
+    [ Test ]
+    procedure TestMergeKeepsNodeOnlyOnDisk;
+    /// <summary>A node only this IDE has is written even though it is not marked changed: nothing on disk replaces it.</summary>
+    [ Test ]
+    procedure TestMergeKeepsOurNodeAbsentFromDisk;
+    /// <summary>
+    /// The scanner finds a node's end past a quoted <c>&gt;</c>, a comment and a CDATA section that hold the node's own
+    /// closing tag, and past nested and self-closing children, so the disk node is copied whole.
+    /// </summary>
+    [ Test ]
+    procedure TestMergeCopiesDiskNodeWithNestedMarkupWhole;
+    /// <summary>An empty, truncated or rootless disk copy leaves our document exactly as it is, so no setting is lost.</summary>
+    [ Test ]
+    procedure TestMergeWithUnreadableDiskKeepsOurs;
+    /// <summary>
+    /// Two documents written by the real XML backend ( indented, as the settings file is ) merge, and the result
+    /// loads back with our changed node's value and the disk copy's value for the other node: the scanner reads
+    /// what <c>SaveToFile</c> writes, and the merged text is a document the loader accepts.
+    /// </summary>
+    [ Test ]
+    procedure TestMergeRoundTripsThroughXmlBackend;
+    /// <summary>
+    /// A root child whose name begins another's ( <c>Key</c> and <c>KeyBindings</c> ) is matched by its whole name: the
+    /// changed <c>Key</c> comes from ours and the unchanged <c>KeyBindings</c> from the disk copy, each once.
+    /// </summary>
+    [ Test ]
+    procedure TestMergeMatchesWholeNamesNotPrefixes;
+    /// <summary>
+    /// A disk node whose name differs only in case is the same node ( the loader's <c>FindNode</c> ignores case ), so
+    /// it replaces ours once and is not appended as a second copy.
+    /// </summary>
+    [ Test ]
+    procedure TestMergeMatchesDiskNodeIgnoringCase;
+    /// <summary>
+    /// A node an options page's OK marked changed but whose text is what this IDE last loaded or saved is dropped,
+    /// so that OK no longer replaces the other IDE's newer copy; the node really changed is kept.
+    /// </summary>
+    [ Test ]
+    procedure TestChangedNodesDropsANodeEqualToTheBaseline;
+    /// <summary>A marked node the baseline lacks is new in this IDE, so it counts as changed.</summary>
+    [ Test ]
+    procedure TestChangedNodesKeepsANodeTheBaselineLacks;
+    /// <summary>A second copy of a node, added since the baseline, is a change even though the first copy is equal.</summary>
+    [ Test ]
+    procedure TestChangedNodesCountsRepeatedNodes;
+    /// <summary>
+    /// With no usable baseline ( empty, or cut short ) every marked node counts as changed, which is the old
+    /// behaviour of writing ours, so an unknown baseline never loses this IDE's change.
+    /// </summary>
+    [ Test ]
+    procedure TestChangedNodesWithUnknownBaselineKeepsAll;
+    /// <summary>
+    /// A node an options page rebuilt and the XML backend re-indented ( spaces where the loaded file had tabs ) is not a
+    /// change: only whitespace between tags differs.  Found live on 2026-12-10, when viewing a page reverted the
+    /// other IDE's change to it.  A changed value inside the same re-indented node is still a change.
+    /// </summary>
+    [ Test ]
+    procedure TestChangedNodesIgnoresIndentation;
   end;
 
 implementation
 
 uses
-  System.SysUtils, System.Classes, System.IOUtils, System.Variants, System.DateUtils, PluginConfigCore;
+  System.SysUtils, System.Classes, System.IOUtils, System.Variants, System.DateUtils, SimpleXmlIntf, SimpleXmlDoc, PluginConfigCore;
 
 procedure TTestPluginConfigCore.Setup;
 begin
@@ -262,6 +328,151 @@ begin
     end, 2, 1, Reason );
   Assert.AreEqual( Ord( sloUnreadable ), Ord( Outcome ) );
   Assert.AreEqual( 0, Parsed );
+end;
+
+/// <summary>A settings document as the XML wrapper writes it: prolog, root, one tab-indented line per child.</summary>
+/// <param name="Children">Outer XML of each child of the root.</param>
+/// <returns>The document text.</returns>
+function SettingsDoc( const Children: array of string ): string;
+begin
+  Result            := '<?xml version="1.0" encoding="UTF-8"?>'#13#10'<DDevExtensions>';
+  for var Child in Children do
+    Result          := Result + #13#10#9 + Child;
+  Result            := Result + #13#10'</DDevExtensions>'#13#10;
+end;
+
+procedure TTestPluginConfigCore.TestMergeKeepsOtherIdesChangeToAnotherNode;
+begin
+  var Ours          := SettingsDoc( [ '<Keybindings Active="True">'#13#10#9#9'<X Value="3"/>'#13#10#9'</Keybindings>',
+    '<FormDesigner>'#13#10#9#9'<Y Value="1"/>'#13#10#9'</FormDesigner>' ] );
+  var Disk          := SettingsDoc( [ '<Keybindings Active="True">'#13#10#9#9'<X Value="1"/>'#13#10#9'</Keybindings>',
+    '<FormDesigner>'#13#10#9#9'<Y Value="2"/>'#13#10#9'</FormDesigner>' ] );
+  var Expected      := SettingsDoc( [ '<Keybindings Active="True">'#13#10#9#9'<X Value="3"/>'#13#10#9'</Keybindings>',
+    '<FormDesigner>'#13#10#9#9'<Y Value="2"/>'#13#10#9'</FormDesigner>' ] );
+  Assert.AreEqual( Expected, MergeSettingsXml( Ours, Disk, [ 'KEYBINDINGS' ] ), False );
+end;
+
+procedure TTestPluginConfigCore.TestMergeKeepsNodeOnlyOnDisk;
+begin
+  var Ours          := SettingsDoc( [ '<A><X Value="2"/></A>' ] );
+  var Disk          := SettingsDoc( [ '<A><X Value="1"/></A>', '<C Active="False"/>' ] );
+  Assert.AreEqual( SettingsDoc( [ '<A><X Value="2"/></A>', '<C Active="False"/>' ] ), MergeSettingsXml( Ours, Disk, [ 'A' ] ),
+    False );
+end;
+
+procedure TTestPluginConfigCore.TestMergeKeepsOurNodeAbsentFromDisk;
+begin
+  var Ours          := SettingsDoc( [ '<A><X Value="2"/></A>', '<E><Z Value="5"/></E>' ] );
+  var Disk          := SettingsDoc( [ '<A><X Value="1"/></A>' ] );
+  // Nothing marked changed: A comes from disk, and E, which the disk lacks, still from ours
+  Assert.AreEqual( SettingsDoc( [ '<A><X Value="1"/></A>', '<E><Z Value="5"/></E>' ] ), MergeSettingsXml( Ours, Disk, [ ] ),
+    False );
+end;
+
+procedure TTestPluginConfigCore.TestMergeCopiesDiskNodeWithNestedMarkupWhole;
+begin
+  var DiskB         := '<B Note="a > b" Other=''</B>''><!-- </B> --><Y/><Z>t &amp; </Z><![CDATA[</B>]]><B><W/></B></B>';
+  var Ours          := SettingsDoc( [ '<A><X Value="2"/></A>', '<B/>', '<C/>' ] );
+  var Disk          := SettingsDoc( [ '<A><X Value="1"/></A>', DiskB, '<C Value="9"/>' ] );
+  Assert.AreEqual( SettingsDoc( [ '<A><X Value="2"/></A>', DiskB, '<C Value="9"/>' ] ), MergeSettingsXml( Ours, Disk, [ 'A' ] ),
+    False );
+end;
+
+procedure TTestPluginConfigCore.TestMergeWithUnreadableDiskKeepsOurs;
+begin
+  var Ours          := SettingsDoc( [ '<A><X Value="2"/></A>', '<B/>' ] );
+  Assert.AreEqual( Ours, MergeSettingsXml( Ours, '', [ 'A' ] ), False, 'empty' );
+  Assert.AreEqual( Ours, MergeSettingsXml( Ours, '<?xml version="1.0"?>'#13#10'<DDevExtensions>'#13#10#9'<B><Y', [ 'A' ] ),
+    False, 'truncated' );
+  Assert.AreEqual( Ours, MergeSettingsXml( Ours, '<?xml version="1.0"?>', [ 'A' ] ), False, 'no root element' );
+end;
+
+procedure TTestPluginConfigCore.TestMergeRoundTripsThroughXmlBackend;
+
+  function WriteSettings( const Name, KeyValue, FormValue: string ): string;
+  begin
+    var Doc         := NewXmlDocument;
+    Doc.DocumentElement := Doc.CreateElement( 'DDevExtensions', '' );
+    Doc.Options     := Doc.Options + [ doNodeAutoIndent ];
+    Doc.DocumentElement.AddChild( 'Keybindings' ).AddChild( 'X' ).Attributes[ 'Value' ] := KeyValue;
+    Doc.DocumentElement.AddChild( 'FormDesigner' ).AddChild( 'Y' ).Attributes[ 'Value' ] := FormValue;
+    Result          := TPath.Combine( FFolder, Name );
+    Doc.SaveToFile( Result );
+  end;
+
+begin
+  var Ours          := ReadText( WriteSettings( 'Ours.xml', 'Ours', 'Stale' ) );
+  var Disk          := ReadText( WriteSettings( 'Disk.xml', 'Old', 'Other' ) );
+  var MergedName    := TPath.Combine( FFolder, 'Merged.xml' );
+  WriteText( MergedName, MergeSettingsXml( Ours, Disk, [ 'Keybindings' ] ) );
+  var Merged        := LoadXmlDocument( MergedName );
+  Assert.AreEqual( 'Ours', VarToStr( Merged.DocumentElement.ChildNodes.FindNode( 'Keybindings' ).ChildNodes.FindNode( 'X' ).Attributes[ 'Value' ] ),
+    False );
+  Assert.AreEqual( 'Other', VarToStr( Merged.DocumentElement.ChildNodes.FindNode( 'FormDesigner' ).ChildNodes.FindNode( 'Y' ).Attributes[ 'Value' ] ),
+    False );
+end;
+
+procedure TTestPluginConfigCore.TestMergeMatchesWholeNamesNotPrefixes;
+begin
+  var Ours          := SettingsDoc( [ '<Key Value="ours"/>', '<KeyBindings Value="stale"/>' ] );
+  var Disk          := SettingsDoc( [ '<KeyBindings Value="other"/>', '<Key Value="old"/>' ] );
+  Assert.AreEqual( SettingsDoc( [ '<Key Value="ours"/>', '<KeyBindings Value="other"/>' ] ), MergeSettingsXml( Ours, Disk, [ 'Key' ] ),
+    False );
+end;
+
+procedure TTestPluginConfigCore.TestMergeMatchesDiskNodeIgnoringCase;
+begin
+  var Ours          := SettingsDoc( [ '<Keybindings Value="stale"/>' ] );
+  var Disk          := SettingsDoc( [ '<keybindings Value="other"/>' ] );
+  Assert.AreEqual( SettingsDoc( [ '<keybindings Value="other"/>' ] ), MergeSettingsXml( Ours, Disk, [ ] ), False );
+end;
+
+/// <summary>Joins names with commas, for comparing a name list in one assertion.</summary>
+/// <param name="Names">The names.</param>
+/// <returns>The names, comma-separated, in their order.</returns>
+function JoinNames( const Names: TArray<string> ): string;
+begin
+  Result            := string.Join( ',', Names );
+end;
+
+procedure TTestPluginConfigCore.TestChangedNodesDropsANodeEqualToTheBaseline;
+begin
+  var Baseline      := SettingsDoc( [ '<A><X Value="1"/></A>', '<B><Y Value="1"/></B>' ] );
+  var Ours          := SettingsDoc( [ '<A><X Value="2"/></A>', '<B><Y Value="1"/></B>' ] );
+  Assert.AreEqual( 'A', JoinNames( ChangedSettingsNodes( Ours, Baseline, [ 'A', 'B' ] ) ) );
+end;
+
+procedure TTestPluginConfigCore.TestChangedNodesKeepsANodeTheBaselineLacks;
+begin
+  var Baseline      := SettingsDoc( [ '<A><X Value="1"/></A>' ] );
+  var Ours          := SettingsDoc( [ '<A><X Value="1"/></A>', '<C Value="new"/>' ] );
+  Assert.AreEqual( 'C', JoinNames( ChangedSettingsNodes( Ours, Baseline, [ 'A', 'C' ] ) ) );
+end;
+
+procedure TTestPluginConfigCore.TestChangedNodesCountsRepeatedNodes;
+begin
+  var Baseline      := SettingsDoc( [ '<A Value="1"/>', '<B Value="1"/>' ] );
+  var Ours          := SettingsDoc( [ '<A Value="1"/>', '<A Value="1"/>', '<B Value="1"/>' ] );
+  Assert.AreEqual( 'A', JoinNames( ChangedSettingsNodes( Ours, Baseline, [ 'A', 'B' ] ) ) );
+end;
+
+procedure TTestPluginConfigCore.TestChangedNodesWithUnknownBaselineKeepsAll;
+begin
+  var Ours          := SettingsDoc( [ '<A Value="1"/>', '<B Value="1"/>' ] );
+  Assert.AreEqual( 'A,B', JoinNames( ChangedSettingsNodes( Ours, '', [ 'A', 'B' ] ) ), 'empty' );
+  Assert.AreEqual( 'A,B', JoinNames( ChangedSettingsNodes( Ours, '<?xml version="1.0"?>'#13#10'<DDevExtensions>'#13#10#9'<A', [ 'A', 'B' ] ) ),
+    'cut short' );
+end;
+
+procedure TTestPluginConfigCore.TestChangedNodesIgnoresIndentation;
+begin
+  var Baseline      := SettingsDoc( [ '<A>'#13#10#9#9'<X Value="1"/>'#13#10#9#9'<Y Value="a b"/>'#13#10#9'</A>' ] );
+  var Ours          := SettingsDoc( [ '<A>'#13#10'    <X Value="1"/>'#13#10'    <Y Value="a b"/>'#13#10'  </A>' ] );
+  Assert.AreEqual( '', JoinNames( ChangedSettingsNodes( Ours, Baseline, [ 'A' ] ) ), 'indentation only' );
+  var Changed       := SettingsDoc( [ '<A>'#13#10'    <X Value="2"/>'#13#10'    <Y Value="a b"/>'#13#10'  </A>' ] );
+  Assert.AreEqual( 'A', JoinNames( ChangedSettingsNodes( Changed, Baseline, [ 'A' ] ) ), 'value changed' );
+  var Spaced        := SettingsDoc( [ '<A>'#13#10'    <X Value="1"/>'#13#10'    <Y Value="a  b"/>'#13#10'  </A>' ] );
+  Assert.AreEqual( 'A', JoinNames( ChangedSettingsNodes( Spaced, Baseline, [ 'A' ] ) ), 'space inside a value' );
 end;
 
 initialization

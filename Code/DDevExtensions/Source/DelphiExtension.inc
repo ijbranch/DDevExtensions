@@ -71,12 +71,13 @@
 {------------------------------------------------------------------------------}
 // dependencies
 
-{$IFDEF INCLUDE_COMPONENTSELECTOR}
- {$DEFINE NEED_COMPONENTMANAGER}
-{$ENDIF}
-
+// The registry of registered components ( RegisterComponents and FinalizePackage hooked process-wide on Win32 )
+// is read only by the Old Palette, which is compiled for 10.2 Tokyo and older.  The Component Selector reads the
+// IDE palette itself, so it no longer patches two RTL entry points for nothing ( 3.26.23 ).
 {$IFDEF INCLUDE_OLDPALETTE}
- {$DEFINE NEED_COMPONENTMANAGER}
+ {$IF CompilerVersion <= 32.0} // 10.2 Tokyo-
+  {$DEFINE NEED_COMPONENTMANAGER}
+ {$IFEND}
 {$ENDIF}
 
 {------------------------------------------------------------------------------}

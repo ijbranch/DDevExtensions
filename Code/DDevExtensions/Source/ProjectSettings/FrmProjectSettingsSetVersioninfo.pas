@@ -481,7 +481,7 @@ begin
   Node              := Configuration.GetNode( 'ProjectSetVersionInfo' );
   Node.Attributes[ 'ApplyToSelected' ] := cbxApplyToSelectedOnly.Checked;
   Node.Attributes[ 'ApplyToAllPlatforms' ] := cbxApplyToAllPlatforms.Checked;
-  Configuration.Modified;
+  Configuration.Modified( 'ProjectSetVersionInfo' );
 end;
 
 procedure TFormProjectSettingsSetVersioninfo.LoadSettings;
