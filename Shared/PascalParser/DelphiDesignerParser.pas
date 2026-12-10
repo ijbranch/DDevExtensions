@@ -1502,7 +1502,19 @@ var
   I                 : Integer;
 begin
   Dir               := ExtractFileDir( Preprocessor.CurrentFileName );
-  if ( Length( LName ) >= 2 ) and ( LName[ 1 ] <> '\' ) and ( LName[ 2 ] <> ':' ) then
+  if LName = '' then
+    Exit;
+  if ( ExtractFileDrive( LName ) <> '' ) or LName.StartsWith( '\' ) then
+  begin
+    // An absolute name is loaded as it is; a root-relative \x takes the unit's drive ( the current drive for a unit
+    // never saved, which has no folder yet ).
+    FileName        := LName;
+    if LName.StartsWith( '\' ) and not LName.StartsWith( '\\' ) and ( Dir <> '' ) then
+      FileName      := ExtractFileDrive( Dir ) + LName;
+    if FileExists( FileName ) then
+      Preprocessor.AddInclude( ExpandFileName( FileName ), LoadTextFileToUtf8String( FileName ) );
+  end
+  else
   begin
     FileName        := Dir + '\' + LName;
     if ( Dir <> '' ) and FileExists( FileName ) then

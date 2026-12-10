@@ -202,6 +202,12 @@ type
     /// </summary>
     [ Test ]
     procedure TestFileRoundTrip_EveryTestDataFile;
+    /// <summary>
+    /// Proves an <c>end</c> line with trailing blanks still closes its object, so the next object is a sibling, not
+    /// a child one level too deep ( review 2026-12-10, parser Low #13 ).
+    /// </summary>
+    [ Test ]
+    procedure TestEndWithTrailingBlanksClosesObject;
   end;
 
 implementation
@@ -1156,6 +1162,22 @@ begin
     finally
       oDoc.Free;
     end;
+  end;
+end;
+
+procedure TTestDelphiDfmParser.TestEndWithTrailingBlanksClosesObject;
+begin
+  var oDoc          := TDelphiDfmParser.Parse(
+    'object Form1: TForm1'#13#10 +
+    '  object Panel1: TPanel'#13#10 +
+    '  end  '#13#10 +
+    '  object Edit1: TEdit'#13#10 +
+    '  end'#13#10 +
+    'end'#13#10 );
+  try
+    Assert.AreEqual<Integer>( 2, oDoc.Root.Children.Count, 'Panel1 and Edit1 are both children of the form' );
+  finally
+    oDoc.Free;
   end;
 end;
 

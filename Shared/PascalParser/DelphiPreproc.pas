@@ -789,7 +789,13 @@ begin
   try
     S               := Token.Value;
     ps              := Pos( '$', S );
-    Opt             := Copy( S, ps + 1, Length( S ) - ps * 2 + 1 );
+    // Without its closing } or *): a directive left open at the end of the text keeps its last character.
+    var iEnd        := Length( S );
+    if ( ps = 2 ) and S.EndsWith( '}' ) then
+      Dec( iEnd )
+    else if ( ps = 3 ) and S.EndsWith( '*)' ) and ( iEnd >= 5 ) then
+      Dec( iEnd, 2 );
+    Opt             := Copy( S, ps + 1, iEnd - ps );
 
     L               := TDelphiLexer.Create( '', UTF8Encode( Opt ), {OwnsObjects:=}True ); // we do not put the tokens into the FTokens list
     try
@@ -842,6 +848,9 @@ begin
     Self.Error( RsFilenameExpected, [ ], Token );
     Exit; // an OnError handler that does not raise must not reach Filename[1]
   end;
+  // {$I+} and {$I-} are the I/O-checking switch, not an include, alone or with others ( {$I-,R-} ).
+  if CharInSet( Filename[ 1 ], [ '+', '-' ] ) and ( ( Length( Filename ) = 1 ) or ( Filename[ 2 ] = ',' ) ) then
+    Exit;
   Len               := Length( Filename );
   if Filename[ 1 ] = '''' then
   begin
@@ -914,7 +923,7 @@ begin
   if ( t = nil ) or ( t.Kind < tkIdent ) then
   begin
     Self.Error( RsIdentifierExpected, [ ], Token );
-    FIfdefStack.Ifdef( False ); // default to undefined if no exception was raised
+    FIfdefStack.Ifdef( True ); // default to undefined if no exception was raised: $IFDEF skips its branch
     Exit;
   end;
   if FIfdefStack.Skip then
@@ -931,7 +940,7 @@ begin
   if ( t = nil ) or ( t.Kind < tkIdent ) then
   begin
     Self.Error( RsIdentifierExpected, [ ], Token );
-    FIfdefStack.Ifdef( True ); // default to undefined if no exception was raised
+    FIfdefStack.Ifdef( False ); // default to undefined if no exception was raised: $IFNDEF takes its branch
     Exit;
   end;
 

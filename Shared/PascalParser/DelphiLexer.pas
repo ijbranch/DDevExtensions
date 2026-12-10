@@ -1879,7 +1879,8 @@ begin
   ch1               := P[ 0 ];
   while ch1 in WhiteChars do
   begin
-    if ch1 = #10 then
+    // A line ends at LF, at CR LF ( counted at its LF ) and at a lone CR.
+    if ( ch1 = #10 ) or ( ( ch1 = #13 ) and ( P[ 1 ] <> #10 ) ) then
     begin
       Inc( Line );
       Column        := 0;
@@ -2009,6 +2010,12 @@ begin
             Inc( Line );
             Column  := 0;
           end;
+        #13:
+          if P[ 1 ] <> #10 then // a lone CR ends a line too
+          begin
+            Inc( Line );
+            Column  := 0;
+          end;
       end;
       Inc( P );
       if P[ 0 ] <> #13 then
@@ -2038,7 +2045,7 @@ begin
     ch1             := P[ 0 ];
     while ( ch1 <> #0 ) and not ( ( ch1 = '*' ) and ( P[ 1 ] = ')' ) ) do
     begin
-      if ch1 = #10 then
+      if ( ch1 = #10 ) or ( ( ch1 = #13 ) and ( P[ 1 ] <> #10 ) ) then
       begin
         Inc( Line );
         Column      := 0;
@@ -2068,10 +2075,12 @@ begin
     Kind            := tkComment;
     if P[ 0 ] <> #0 then
     begin
-      if P[ 0 ] = #13 then
-        Inc( IndexAdd ); {do not parse the #13 again}
+      // Do not parse the line end again: CR LF, LF or a lone CR.
+      if ( P[ 0 ] = #13 ) and ( P[ 1 ] = #10 ) then
+        Inc( IndexAdd, 2 )
+      else
+        Inc( IndexAdd );
       Inc( Line );
-      Inc( IndexAdd ); {do not parse the #10 again}
       Column        := 1;
     end;
   end

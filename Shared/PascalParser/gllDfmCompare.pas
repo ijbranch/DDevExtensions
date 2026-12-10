@@ -104,6 +104,20 @@ function CategoryName( Category: TDfmNoiseCategory ): string;
 /// <returns>The name used in reports.</returns>
 function ChangeKindName( Kind: TDfmChangeKind ): string;
 
+/// <summary>Whether a raw value is an unquoted reference to a component of another module.</summary>
+/// <param name="RawValue">The raw value text.</param>
+/// <returns>True for <c>Module.Component</c>: two identifiers joined by one dot, nothing else.</returns>
+function IsOtherModuleReference( const RawValue: string ): Boolean;
+
+/// <summary>
+/// The <c>Name = Value</c> lines inside a multi-line raw value ( a collection's items, a nested list ), each as
+/// name and trimmed value.  A single-line value has none, and a line that is not an assignment ( <c>item</c>,
+/// <c>end&gt;</c>, a quoted string ) is skipped.
+/// </summary>
+/// <param name="RawValue">The raw value text.</param>
+/// <returns>The assignments, in text order.</returns>
+function InnerAssignments( const RawValue: string ): TArray<TPair<string, string>>;
+
 /// <summary>Whether file bytes are a binary DFM resource rather than text.</summary>
 /// <param name="Bytes">The file's bytes.</param>
 /// <returns>True when they start with <c>TPF0</c> or the resource header <c>$FF $0A</c>.</returns>
@@ -197,15 +211,30 @@ begin
   Result            := Category in [ ncExplicit, ncPixelsPerInch, ncTextHeight, ncDesignSize, ncOrderIndex, ncChildOrder, ncPropertyOrder ];
 end;
 
-/// <summary>Whether a raw value is an unquoted reference to a component of another module.</summary>
-/// <param name="RawValue">The raw value text.</param>
-/// <returns>True for <c>Module.Component</c>: two identifiers joined by one dot, nothing else.</returns>
 function IsOtherModuleReference( const RawValue: string ): Boolean;
 begin
   var sValue        := Trim( RawValue );
   var iDot          := Pos( '.', sValue );
   Result            := ( iDot > 1 ) and ( iDot < Length( sValue ) ) and ( Pos( '.', sValue, iDot + 1 ) = 0 ) and
     IsValidIdent( Copy( sValue, 1, iDot - 1 ) ) and IsValidIdent( Copy( sValue, iDot + 1, MaxInt ) );
+end;
+
+function InnerAssignments( const RawValue: string ): TArray<TPair<string, string>>;
+begin
+  Result            := nil;
+  if not RawValue.Contains( #10 ) and not RawValue.Contains( #13 ) then
+    Exit;
+  for var sLine in RawValue.Split( [ #13#10, #10, #13 ] ) do
+  begin
+    var sText       := Trim( sLine );
+    var iEq         := Pos( ' = ', sText );
+    if iEq < 2 then
+      Continue;
+    var sName       := Copy( sText, 1, iEq - 1 );
+    if not IsValidIdent( sName, True ) then
+      Continue;
+    Result          := Result + [ TPair<string, string>.Create( sName, Trim( Copy( sText, iEq + 3, MaxInt ) ) ) ];
+  end;
 end;
 
 function ClassifyChange( const Change: TDfmChange ): TDfmNoiseCategory;

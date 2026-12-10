@@ -50,6 +50,12 @@ type
     /// </summary>
     [ Test ]
     procedure TestPackageWithoutRequiresKeepsContains;
+    /// <summary>
+    /// Proves an include named by an absolute path is loaded ( its uses clause is parsed ) and that <c>{$I+}</c> /
+    /// <c>{$I-}</c>, the I/O-checking switch, is not recorded as an include file ( review 2026-12-10, parser Low #5 ).
+    /// </summary>
+    [ Test ]
+    procedure TestAbsoluteIncludeLoadsAndSwitchIsNoInclude;
   end;
 
 implementation
@@ -181,6 +187,34 @@ begin
     Assert.AreEqual<Integer>( 0, oParser.Requires.Count, 'there is no requires clause' );
   finally
     oParser.Free;
+  end;
+end;
+
+procedure TTestDelphiDesignerParser.TestAbsoluteIncludeLoadsAndSwitchIsNoInclude;
+begin
+  var sDir          := IncludeTrailingPathDelimiter( TPath.GetTempPath ) + 'DDevExtAbsInclude' + IntToStr( GetCurrentProcessId );
+  ForceDirectories( sDir + '\unit' );
+  try
+    TFile.WriteAllText( sDir + '\Uses.inc', 'uses System.Classes;' );
+    var sSource     :=
+      'unit Sample;' + CRLF +
+      'interface' + CRLF +
+      '{$I+}' + CRLF +
+      '{$I ''' + sDir + '\Uses.inc''}' + CRLF + // quoted: a temp path may hold a space
+      '{$I-}' + CRLF +
+      '{$I-,R-}' + CRLF +
+      'implementation' + CRLF +
+      'end.';
+    var oParser     := TDesignerParser.Create( sDir + '\unit\Sample.pas', UTF8String( sSource ) );
+    try
+      oParser.ParseUsesOnly;
+      Assert.AreEqual( 1, oParser.IncludeFileCount, 'only the real include is recorded' );
+      Assert.AreEqual( 1, oParser.InterfaceUses.Count, 'the absolute include''s uses clause was parsed' );
+    finally
+      oParser.Free;
+    end;
+  finally
+    TDirectory.Delete( sDir, True );
   end;
 end;
 

@@ -122,7 +122,7 @@ function DanglingKindName( Kind: TDfmDanglingKind ): string;
 implementation
 
 uses
-  System.StrUtils, System.Generics.Defaults, gllDelphiDFMParser;
+  System.StrUtils, System.Generics.Defaults, gllDelphiDFMParser, gllDfmCompare;
 
 /// <summary>Splits a value of exactly two names joined by one dot ( <c>dmMain.dsCustomers</c> ).</summary>
 /// <param name="Value">The trimmed raw value.</param>
@@ -288,14 +288,21 @@ begin
   Result            := aResult;
 end;
 
-/// <summary>Whether a component or any descendant has a property whose trimmed value is exactly this one ( any case ).</summary>
+/// <summary>
+/// Whether a component or any descendant has a property, or a collection item property, whose trimmed value is exactly
+/// this one ( any case ).
+/// </summary>
 /// <param name="Component">The component to walk.</param>
 /// <param name="Value">The value.</param>
 /// <returns>True when found.</returns>
 function HoldsValue( Component: TDfmComponent; const Value: string ): Boolean;
 begin
   for var oProp in Component.Properties do
+  begin
     if SameText( Trim( oProp.RawValue ), Value ) then Exit( True );
+    for var rInner in InnerAssignments( oProp.RawValue ) do
+      if SameText( rInner.Value, Value ) then Exit( True );
+  end;
   for var oChild in Component.Children do
     if HoldsValue( oChild, Value ) then Exit( True );
   Result            := False;
@@ -310,6 +317,18 @@ begin
     if oComponent = nil then Exit( ltComponentGone );
     var oProp       := oComponent.FindProperty( Link.PropName );
     if ( oProp <> nil ) and SameText( Trim( oProp.RawValue ), Link.Value ) then Exit( ltRestored );
+    // A link inside a collection item ( PropName Collection.Property ): restored when an item holds it again.  Both
+    // parts may be dotted ( TableView.Columns, Field.DataSource ), so every split is tried.
+    if oProp = nil then
+      for var iDot := 2 to Length( Link.PropName ) - 1 do
+      begin
+        if Link.PropName[ iDot ] <> '.' then Continue;
+        var oCollection := oComponent.FindProperty( Copy( Link.PropName, 1, iDot - 1 ) );
+        if oCollection = nil then Continue;
+        for var rInner in InnerAssignments( oCollection.RawValue ) do
+          if SameText( rInner.Key, Copy( Link.PropName, iDot + 1, MaxInt ) ) and SameText( rInner.Value, Link.Value ) then
+            Exit( ltRestored );
+      end;
     // Exactly that value on another property or component: text inside a caption, or the start of a longer
     // name, is not the link.
     if HoldsValue( oDoc.Root, Link.Value ) then Exit( ltValueElsewhere );

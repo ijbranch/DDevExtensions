@@ -6,6 +6,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Fixed
 
+- (2026-12-11) **`links` sees links lost inside collection items (1.2.1)** — `DfmLinkCheck.pas`, `DfmNoiseMeasure.dproj`, `..\..\Code\DDevExtensions\Source\DfmLinkGuard\DfmLinkGuardCore.pas`, `..\..\Shared\PascalParser\gllDfmCompare.pas`.  Through the shared DFM Link Guard rule, a past save that lost an item's `Name = Module.Component` line is now listed (as `Collection.Name`), and today's state reads such a link as restored when an item holds it again, or as moved when another property or item holds the value (review 2026-12-10, parser Low #12).
+
 - (2026-12-11) **A form saved with a UTF-8 byte order mark, and a missing file in `compare` (1.1.1)** — `DfmNoiseMeasure.dpr`, `DfmNoiseMeasure.dproj`, `Check-DfmLinks.ps1`, `Help.md`, `..\..\Shared\PascalParser\gllDfmCompare.pas`.  Every read took the mark as three characters before `object`, so such a form did not parse and its root had no name; reads now go through `ReadDfmFile`, the DFM Link Guard's reader moved to `gllDfmCompare`.  `compare` stopped the whole run with exit code 2 on a pair whose file was missing; it now fails that pair and goes on, as `links` does.  `Check-DfmLinks.ps1` listed only lower-case `.dfm` names (git's pathspec is case-sensitive even on Windows): it uses `:(icase)*.dfm`.  The usage text and `Help.md` say exit code 2 also means a run stopped on an error (review 2026-12-10, Low #20, #21).
 
 ### Changed

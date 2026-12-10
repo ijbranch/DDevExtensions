@@ -68,6 +68,12 @@ type
     [Test]
     procedure TestLossTodayStates;
     /// <summary>
+    /// Proves a link lost inside a collection item ( reported as <c>ActionBars.Action</c> on its component ) reads as
+    /// restored when an item holds it again, as moved when another item property holds it, and as still lost when none does ( review 2026-12-10, parser Low #12 ).
+    /// </summary>
+    [ Test ]
+    procedure TestCollectionLinkToday;
+    /// <summary>
     /// Proves "value elsewhere" means another property holds exactly that link: the link text inside a caption, or
     /// as the start of a longer name, leaves the loss still lost ( review finding: any text match hid it ).
     /// </summary>
@@ -232,6 +238,30 @@ begin
   Assert.AreEqual( Ord( ltComponentGone ), Ord( LossToday( LostLink, 'object frmMain: TfrmMain' + CNL + 'end' + CNL ) ), 'component gone' );
   Assert.AreEqual( Ord( ltFileGone ), Ord( LossToday( LostLink, '' ) ), 'file gone' );
   Assert.AreEqual( Ord( ltStillLost ), Ord( LossToday( LostLink, CHead + '    DataSource = dsLocal' + CNL + CTail ) ), 'still lost' );
+end;
+
+procedure TTestDfmLinkCheck.TestCollectionLinkToday;
+const
+  CHead             = 'object frmMain: TfrmMain' + CNL + '  object ActionManager1: TActionManager' + CNL +
+    '    ActionBars = <' + CNL + '      item' + CNL;
+  CTail             = '      end>' + CNL + '  end' + CNL + 'end' + CNL;
+begin
+  var rLink         : TDfmLostLink;
+  rLink.Path        := 'frmMain.ActionManager1';
+  rLink.PropName    := 'ActionBars.Action';
+  rLink.Value       := 'dmMain.actSave';
+  rLink.ModuleName  := 'dmMain';
+  rLink.ComponentName := 'actSave';
+  Assert.AreEqual( Ord( ltRestored ), Ord( LossToday( rLink, CHead + '        Action = dmMain.actSave' + CNL + CTail ) ), 'restored' );
+  Assert.AreEqual( Ord( ltStillLost ), Ord( LossToday( rLink, CHead + '        Caption = ''Save''' + CNL + CTail ) ), 'still lost' );
+  Assert.AreEqual( Ord( ltValueElsewhere ), Ord( LossToday( rLink, CHead + '        OtherAction = dmMain.actSave' + CNL + CTail ) ),
+    'held by another property of a collection item' );
+
+  // A collection of a sub-object is written dotted ( TableView.Columns ): split at the right dot.
+  rLink.PropName    := 'TableView.Columns.DataSource';
+  Assert.AreEqual( Ord( ltRestored ), Ord( LossToday( rLink, 'object frmMain: TfrmMain' + CNL +
+    '  object ActionManager1: TActionManager' + CNL + '    TableView.Columns = <' + CNL + '      item' + CNL +
+    '        DataSource = dmMain.actSave' + CNL + CTail ) ), 'restored in a dotted collection' );
 end;
 
 procedure TTestDfmLinkCheck.TestNames;

@@ -922,8 +922,8 @@ Open the linked module ( or add it to the project ), put the link back in the Ob
   module that the project reaches only through the search path or a library: the guard does not search the search path, so a
   link to such a module can still be lost silently.  Add the module to a project of the group to have it checked.
 - Two projects of the group with a module of the same name: the component is looked for in both.
-- Links inside collection items ( an `ActionClients` item's `Action = dmActions.actSave` ) are not seen: a collection is
-  compared as one value.
+- Since 3.26.37 a link inside a collection item ( an `ActionClients` item's `Action = dmActions.actSave` ) is checked too, and
+  reported as `ActionClients.Action`; a link moved from one item to another, or deleted with its item, is not a loss.
 - A `.dfm` that cannot be read ( locked by a scanner or a sync tool ) is skipped; a failure of the check itself is a line on the
   tab, never an error in the IDE's save.
 - On the 64-bit IDE, a module opened less than about three seconds before its first save is not yet watched.

@@ -91,6 +91,12 @@ begin
     var iCount      : Integer;
     if not Counts.TryGetValue( sValue, iCount ) then iCount := 0;
     Counts.AddOrSetValue( sValue, iCount + 1 );
+    // A collection's item values too, so a link moved from one item to another reads as moved, not lost.
+    for var rInner in InnerAssignments( oProp.RawValue ) do
+    begin
+      if not Counts.TryGetValue( rInner.Value, iCount ) then iCount := 0;
+      Counts.AddOrSetValue( rInner.Value, iCount + 1 );
+    end;
   end;
   for var oChild in Component.Children do
     CountValues( oChild, Counts );
@@ -126,50 +132,108 @@ begin
   Result            := False;
 end;
 
+/// <summary>A lost link from where it was and its <c>Module.Component</c> value.</summary>
+/// <param name="Path">The dotted path of the component that held it.</param>
+/// <param name="PropName">The property that held it; <c>Collection.Property</c> for a link inside a collection item.</param>
+/// <param name="Value">The <c>Module.Component</c> value.</param>
+/// <returns>The link.</returns>
+function LostLink( const Path, PropName, Value: string ): TDfmLostLink;
+begin
+  var iDot          := Pos( '.', Value );
+  Result.Path       := Path;
+  Result.PropName   := PropName;
+  Result.Value      := Value;
+  Result.ModuleName := Copy( Value, 1, iDot - 1 );
+  Result.ComponentName := Copy( Value, iDot + 1, MaxInt );
+end;
+
+/// <summary>How many <c>item</c> lines a multi-line value holds ( nested collections' items included ).</summary>
+/// <param name="Value">The raw value.</param>
+/// <returns>The count.</returns>
+function ItemCount( const Value: string ): Integer;
+begin
+  Result            := 0;
+  for var sLine in Value.Split( [ #13#10, #10, #13 ] ) do
+    if SameText( Trim( sLine ), 'item' ) then Inc( Result );
+end;
+
+/// <summary>
+/// The <c>Name = Module.Component</c> lines of a multi-line value that the new value holds fewer times: the links a
+/// collection lost, which the compare sees only as one change of the whole value.
+/// </summary>
+/// <param name="OldValue">The value before the save.</param>
+/// <param name="NewValue">The value after it; empty when the property was removed.</param>
+/// <returns>Each lost line as property name and value.</returns>
+function LostInnerLinks( const OldValue, NewValue: string ): TArray<TPair<string, string>>;
+begin
+  Result            := nil;
+  var dNew          := TDictionary<string, Integer>.Create( TIStringComparer.Ordinal );
+  try
+    for var rPair in InnerAssignments( NewValue ) do
+    begin
+      var sKey      := rPair.Key + '=' + rPair.Value;
+      var iCount    : Integer;
+      if not dNew.TryGetValue( sKey, iCount ) then iCount := 0;
+      dNew.AddOrSetValue( sKey, iCount + 1 );
+    end;
+    for var rPair in InnerAssignments( OldValue ) do
+    begin
+      if not IsOtherModuleReference( rPair.Value ) then Continue;
+      var sKey      := rPair.Key + '=' + rPair.Value;
+      var iCount    : Integer;
+      if dNew.TryGetValue( sKey, iCount ) and ( iCount > 0 ) then
+      begin
+        dNew[ sKey ] := iCount - 1;
+        Continue;
+      end;
+      Result        := Result + [ rPair ];
+    end;
+  finally
+    dNew.Free;
+  end;
+end;
+
 function FindLostModuleLinks( const OldText, NewText: string; const TargetExists: TDfmLinkTargetExists ): TArray<TDfmLostLink>;
 begin
   Result            := nil;
   var aChanges      := CompareDfmText( OldText, NewText );
 
+  // Candidates: a removed Module.Component property of a component still present ( a component removed whole is
+  // one ncComponent change, so its links never get here ), and each Name = Module.Component line a collection or
+  // other multi-line value lost while keeping its items.
+  var aCandidates   : TArray<TDfmLostLink> := nil;
+  for var rChange in aChanges do
+    if rChange.Category = ncModuleLinkLost then
+      aCandidates   := aCandidates + [ LostLink( rChange.Path, rChange.PropName, Trim( rChange.OldValue ) ) ]
+    // Only with as many items as before: the IDE drops the link line and keeps its item, while a deleted item ( or a
+    // collection removed whole ) is the user's own edit.
+    else if ( rChange.Kind = dckPropertyChanged ) and ( ItemCount( rChange.OldValue ) = ItemCount( rChange.NewValue ) ) then
+      for var rInner in LostInnerLinks( rChange.OldValue, rChange.NewValue ) do
+        aCandidates := aCandidates + [ LostLink( rChange.Path, rChange.PropName + '.' + rInner.Key, rInner.Value ) ];
+  if aCandidates = nil then
+    Exit;
+
   // Value -> how many more removals of it may still be losses: its count in the old text less its count in the
   // new.  A value that appears as often as before was moved ( renamed property, another component ), not lost;
   // one that appears less often lost that many holders, even while another component still holds it.
-  var dBudget: TDictionary<string, Integer> := nil;
+  var dBudget       := CountTextValues( OldText );
   try
-    for var rChange in aChanges do
-    begin
-      // ncModuleLinkLost is only ever a removed property of a component still present: a component removed
-      // whole is one ncComponent change, so its links never get here.
-      if rChange.Category <> ncModuleLinkLost then Continue;
-
-      if dBudget = nil then
+    var dNew        := CountTextValues( NewText );
+    try
+      for var rPair in dNew do
       begin
-        dBudget     := CountTextValues( OldText );
-        var dNew    := CountTextValues( NewText );
-        try
-          for var rPair in dNew do
-          begin
-            var iOld: Integer;
-            if dBudget.TryGetValue( rPair.Key, iOld ) then dBudget[ rPair.Key ] := iOld - rPair.Value;
-          end;
-        finally
-          dNew.Free;
-        end;
+        var iOld    : Integer;
+        if dBudget.TryGetValue( rPair.Key, iOld ) then dBudget[ rPair.Key ] := iOld - rPair.Value;
       end;
+    finally
+      dNew.Free;
+    end;
 
-      var sValue    := Trim( rChange.OldValue );
+    for var rLink in aCandidates do
+    begin
       var iBudget   : Integer;
-      if not dBudget.TryGetValue( sValue, iBudget ) or ( iBudget <= 0 ) then Continue; // moved, not lost
-      dBudget[ sValue ] := iBudget - 1;
-
-      var iDot      := Pos( '.', sValue );
-      var rLink     : TDfmLostLink;
-      rLink.Path    := rChange.Path;
-      rLink.PropName := rChange.PropName;
-      rLink.Value   := sValue;
-      rLink.ModuleName := Copy( sValue, 1, iDot - 1 );
-      rLink.ComponentName := Copy( sValue, iDot + 1, MaxInt );
-
+      if not dBudget.TryGetValue( rLink.Value, iBudget ) or ( iBudget <= 0 ) then Continue; // moved, not lost
+      dBudget[ rLink.Value ] := iBudget - 1;
       if Assigned( TargetExists ) and not TargetExists( rLink.ModuleName, rLink.ComponentName ) then Continue;
       Result        := Result + [ rLink ];
     end;

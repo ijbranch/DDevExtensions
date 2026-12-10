@@ -108,6 +108,13 @@ type
     /// </summary>
     [ Test ]
     procedure TestNextTokenNoCommentStopsAtInclude;
+    /// <summary>
+    /// Proves a lone CR ends a line as LF and CR LF do: the second line of a CR-only text is line 1, and the
+    /// identifier after a <c>//</c> comment ending in a lone CR keeps its first character ( review 2026-12-10,
+    /// parser Low #1 ).
+    /// </summary>
+    [ Test ]
+    procedure TestLoneCarriageReturnEndsALine;
   end;
 
 implementation
@@ -373,6 +380,34 @@ begin
       sSeen         := sSeen + oToken.Value + ' ';
     Assert.AreEqual( 'A {$I Settings.inc} B (*$INCLUDE More.inc*) C', Trim( sSeen ),
       'comments, $IFDEF and $I+ are skipped; the two include directives are returned' );
+  finally
+    oLexer.Free;
+  end;
+end;
+
+procedure TTestDelphiLexer.TestLoneCarriageReturnEndsALine;
+begin
+  var oLexer        := TDelphiLexer.Create( 'test.pas', UTF8String( 'unit X;'#13'procedure Foo;' ) );
+  try
+    var oProcToken  := FirstTokenOfKind( oLexer, tkI_procedure );
+    Assert.IsNotNull( oProcToken, 'finds the procedure keyword' );
+    Assert.AreEqual<Integer>( 1, oProcToken.Line, 'a lone CR starts line 1' );
+  finally
+    oLexer.Free;
+  end;
+
+  oLexer            := TDelphiLexer.Create( 'test.pas', UTF8String( '// note'#13'Alpha'#13'{ a'#13'b }'#13'Beta'#13'(* c'#13'd *)'#13'Gamma' ) );
+  try
+    var oIdent      := FirstTokenOfKind( oLexer, tkIdent );
+    Assert.IsNotNull( oIdent, 'finds the identifier after the comment' );
+    Assert.AreEqual( 'Alpha', oIdent.Value, False, 'the comment''s line end took no character of the next line' );
+    Assert.AreEqual<Integer>( 1, oIdent.Line );
+    oIdent          := FirstTokenOfKind( oLexer, tkIdent );
+    Assert.IsNotNull( oIdent, 'finds the identifier after the block comment' );
+    Assert.AreEqual<Integer>( 4, oIdent.Line, 'a lone CR inside a { } comment ends a line' );
+    oIdent          := FirstTokenOfKind( oLexer, tkIdent );
+    Assert.IsNotNull( oIdent, 'finds the identifier after the (* *) comment' );
+    Assert.AreEqual<Integer>( 7, oIdent.Line, 'a lone CR inside a (* *) comment ends a line' );
   finally
     oLexer.Free;
   end;

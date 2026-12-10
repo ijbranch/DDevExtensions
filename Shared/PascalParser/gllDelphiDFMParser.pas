@@ -494,8 +494,8 @@ begin
         Continue;
       end;
 
-      // End keyword
-      if TrimmedLine = 'end' then
+      // End keyword ( trailing blanks too: a missed end nests every later object one level too deep )
+      if TrimRight( TrimmedLine ) = 'end' then
       begin
         if Stack.Count > 0 then
         begin

@@ -58,6 +58,14 @@ type
     /// <summary>Proves a text with no root object raises <c>EDfmCompareError</c>, not an access violation.</summary>
     [ Test ]
     procedure TestTextWithoutRootRaises;
+    /// <summary>
+    /// Proves a link lost inside a collection item ( an action bar's <c>Action = dmMain.actSave</c> ) is reported on
+    /// its component as <c>ActionBars.Action</c>, and a link that only moved to another item is not ( review 2026-12-10, parser
+    /// Low #12: the compare sees only the whole collection value change ).  A deleted item is not a loss, and a DFM with
+    /// lone CR line ends is inspected too.
+    /// </summary>
+    [ Test ]
+    procedure TestLinkLostInsideCollectionIsReported;
   end;
 
 implementation
@@ -296,6 +304,50 @@ begin
   var sMessage      := FormatLostLinkMessage( aLinks[ 0 ] );
   Assert.Contains( sMessage, 'frmMain.pnlTop.grdCustomers.DataSource', False );
   Assert.Contains( sMessage, 'dmMain.dsCustomers', False );
+end;
+
+/// <summary>An action manager form whose collection holds the given item lines.</summary>
+/// <param name="Items">The item text, already indented.</param>
+/// <returns>The DFM text.</returns>
+function ActionForm( const Items: string ): string;
+begin
+  Result            :=
+    'object frmMain: TfrmMain' + #13#10 +
+    '  object ActionManager1: TActionManager' + #13#10 +
+    '    ActionBars = <' + #13#10 +
+    Items +
+    '    end>' + #13#10 +
+    '  end' + #13#10 +
+    'end' + #13#10;
+end;
+
+procedure TTestDfmLinkGuardCore.TestLinkLostInsideCollectionIsReported;
+const
+  CSave = '      item' + #13#10 + '        Action = dmMain.actSave' + #13#10;
+  COpen = '      item' + #13#10 + '        Action = dmMain.actOpen' + #13#10;
+  CEmpty = '      item' + #13#10 + '        Caption = ''None''' + #13#10;
+begin
+  var aLinks        := FindLostModuleLinks( ActionForm( CSave + '      end' + #13#10 + COpen ),
+    ActionForm( CEmpty + '      end' + #13#10 + COpen ), AlwaysExists() );
+  Assert.AreEqual( 1, Integer( Length( aLinks ) ), 'one lost link' );
+  Assert.AreEqual( 'frmMain.ActionManager1', aLinks[ 0 ].Path, False );
+  Assert.AreEqual( 'ActionBars.Action', aLinks[ 0 ].PropName, False );
+  Assert.AreEqual( 'dmMain.actSave', aLinks[ 0 ].Value, False );
+  Assert.AreEqual( 'actSave', aLinks[ 0 ].ComponentName, False );
+
+  aLinks            := FindLostModuleLinks( ActionForm( CSave + '      end' + #13#10 + COpen ),
+    ActionForm( COpen + '      end' + #13#10 + CSave ), AlwaysExists() );
+  Assert.AreEqual( 0, Integer( Length( aLinks ) ), 'links swapped between items are moved, not lost' );
+
+  // The user deleted the item: its link went with it, not lost by the IDE.
+  aLinks            := FindLostModuleLinks( ActionForm( CSave + '      end' + #13#10 + COpen ), ActionForm( COpen ), AlwaysExists() );
+  Assert.AreEqual( 0, Integer( Length( aLinks ) ), 'a deleted item is no lost link' );
+
+  // A DFM with lone CR line ends is inspected too.
+  aLinks            := FindLostModuleLinks(
+    StringReplace( ActionForm( CSave + '      end' + #13#10 + COpen ), #13#10, #13, [ rfReplaceAll ] ),
+    StringReplace( ActionForm( CEmpty + '      end' + #13#10 + COpen ), #13#10, #13, [ rfReplaceAll ] ), AlwaysExists() );
+  Assert.AreEqual( 1, Integer( Length( aLinks ) ), 'lone CR line ends' );
 end;
 
 initialization

@@ -76,6 +76,18 @@ type
     /// </summary>
     [ Test ]
     procedure TestIfoptKeepsBothBranches;
+    /// <summary>
+    /// Proves a <c>$IFDEF</c> or <c>$IFNDEF</c> with no symbol counts as undefined, as its comment always said: the
+    /// <c>$IFDEF</c> branch is skipped and the <c>$IFNDEF</c> one kept ( review 2026-12-10, parser Low #3 ).
+    /// </summary>
+    [ Test ]
+    procedure TestIfdefWithoutSymbolIsUndefined;
+    /// <summary>
+    /// Proves a directive left open at the end of the text keeps its last character: <c>{$DEFINE ABC</c> defines
+    /// <c>ABC</c>, not <c>AB</c> ( review 2026-12-10, parser Low #4 ).
+    /// </summary>
+    [ Test ]
+    procedure TestUnterminatedDirectiveKeepsLastCharacter;
   end;
 
 implementation
@@ -226,6 +238,62 @@ begin
   Assert.AreEqual( 'A B C', SurvivingIdents( '{$IFOPT I+}A{$ELSE}B{$ENDIF}C', '' ), '$IFOPT I+ keeps both branches' );
   Assert.AreEqual( 'A D', SurvivingIdents( '{$IFDEF NOPE}{$IFOPT R+}X{$ELSE}Y{$ENDIF}{$ELSE}A{$ENDIF}D', '' ),
     'an $IFOPT inside a skipped block stays skipped' );
+end;
+
+type
+  /// <summary>An OnError handler that ignores the error, as the IDE features do.</summary>
+  TIgnoreErrors = class
+  public
+    /// <summary>Ignores one error.</summary>
+    /// <param name="Sender">The preprocessor.</param>
+    /// <param name="Msg">The message.</param>
+    /// <param name="Token">The token at fault.</param>
+    procedure Ignore( Sender: TObject; const Msg: string; Token: TToken );
+  end;
+
+procedure TIgnoreErrors.Ignore( Sender: TObject; const Msg: string; Token: TToken );
+begin
+end;
+
+/// <summary>Preprocesses the source with errors ignored and returns the surviving identifiers and the defines.</summary>
+/// <param name="ASource">The source.</param>
+/// <param name="Defines">Receives whether ABC and AB are defined afterwards, as "ABC AB" flags.</param>
+/// <returns>The surviving <c>tkIdent</c> values joined with a space.</returns>
+function IdentsIgnoringErrors( const ASource: string; out Defines: string ): string;
+begin
+  Result            := '';
+  var oSink         := TIgnoreErrors.Create;
+  var oPreprocessor := TDelphiPreprocessor.Create( 'test.pas', UTF8String( ASource ) );
+  try
+    oPreprocessor.OnError := oSink.Ignore;
+    var iGuard      := 0;
+    repeat
+      var oToken    := oPreprocessor.GetToken( False );
+      if oToken = nil then Break;
+      if oToken.Kind = tkIdent then
+        Result      := Trim( Result + ' ' + oToken.Value );
+      Inc( iGuard );
+    until iGuard > 10000;
+    Defines         := BoolToStr( oPreprocessor.Defines.Contains( 'ABC' ), True ) + ' ' +
+      BoolToStr( oPreprocessor.Defines.Contains( 'AB' ), True );
+  finally
+    oPreprocessor.Free;
+    oSink.Free;
+  end;
+end;
+
+procedure TTestDelphiPreproc.TestIfdefWithoutSymbolIsUndefined;
+begin
+  var sDefines      : string;
+  Assert.AreEqual( 'Beta', IdentsIgnoringErrors( '{$IFDEF}'#13#10'Alpha;'#13#10'{$ENDIF}'#13#10'Beta;', sDefines ) );
+  Assert.AreEqual( 'Alpha Beta', IdentsIgnoringErrors( '{$IFNDEF}'#13#10'Alpha;'#13#10'{$ENDIF}'#13#10'Beta;', sDefines ) );
+end;
+
+procedure TTestDelphiPreproc.TestUnterminatedDirectiveKeepsLastCharacter;
+begin
+  var sDefines      : string;
+  IdentsIgnoringErrors( 'Alpha;'#13#10'{$DEFINE ABC', sDefines );
+  Assert.AreEqual( 'True False', sDefines, 'ABC defined, AB not' );
 end;
 
 initialization

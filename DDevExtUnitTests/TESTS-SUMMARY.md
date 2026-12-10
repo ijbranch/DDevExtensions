@@ -4,14 +4,14 @@
 
 ### New DUnitX Test Infrastructure
 - **DDevExtUnitTestsDUnitX.dpr** - DUnitX VCL GUI test runner
-- **TestDfmParserDUnitX.pas** - 41 comprehensive test cases
+- **TestDfmParserDUnitX.pas** - 42 comprehensive test cases
 - **TestPathCompactorDUnitX.pas** - 36 cases (`PathCompactorCore`)
 - **TestProjectGroupSorterDUnitX.pas** - 17 cases (`ProjectGroupSorterCore`)
 - **TestUsesClauseManagerCoreDUnitX.pas** - 50 cases (`UsesClauseManagerCore`)
 - **TestDecirculariserCoreDUnitX.pas** - 43 cases (`DecirculariserCore`)
 - **TestMethodSeparatorsCoreDUnitX.pas** - 25 cases (`MethodSeparatorsCore`)
-- **TestDelphiLexerDUnitX.pas** - 15, **TestDelphiParserContainersDUnitX.pas** - 5, **TestDelphiExprDUnitX.pas** - 6,
-  **TestDelphiPreprocDUnitX.pas** - 9, **TestUnitMetricsDUnitX.pas** - 4 (ported 2026-10-21 from the retired console runner)
+- **TestDelphiLexerDUnitX.pas** - 16, **TestDelphiParserContainersDUnitX.pas** - 5, **TestDelphiExprDUnitX.pas** - 6,
+  **TestDelphiPreprocDUnitX.pas** - 11, **TestUnitMetricsDUnitX.pas** - 4 (ported 2026-10-21 from the retired console runner)
 - Added 2026-11-09: **TestDelphiDesignerParserDUnitX** - 3, **TestDeadCodeCoreDUnitX** - 11, **TestUnreachableCodeCoreDUnitX** - 14,
   **TestUnusedUnitCoreDUnitX** - 15, **TestTodoAggregatorCoreDUnitX** - 7, **TestDfmPasConsistencyCoreDUnitX** - 9,
   **TestDependencyViewerCoreDUnitX** - 13, **TestLibraryPathBackupsDUnitX** - 6, **TestExcelExportDUnitX** - 12,
@@ -20,7 +20,7 @@
   **TestFileWatcherDUnitX** - 3, **TestHookingDUnitX** - 6, **TestImportHookingDUnitX** - 3
 - Added 2026-11-10: **TestParallelBuildCoreDUnitX** - 42, **TestParallelBuildRunnerDUnitX** - 29
 - Added 2026-11-28: **TestDfmCompareDUnitX** - 6, **TestDfmLinkGuardCoreDUnitX** - 11, **TestDfmLinkCheckDUnitX** - 9, and 7 more in **TestDfmParserDUnitX**
-- **596 tests in total on Win64**, all passing on 2026-12-11 (593 before the editor Low tests, 590 before the DFM/PAS Low tests, 586 before the uses-area Low tests, 575 before the Uses Clause Manager placement-trap tests, 560 before the Decirculariser must-keep and `UsesEditBetween` tests, 559 before `TestProjectOutputFileExpandsEnvironmentMacros`, 555 before `TestEmptyEventHandlerCoreDUnitX`, 554 before `TestDefinedButDivergentMacroIsLeftAlone`, 551 before `TestRemoveMissingKeepsMissingOutputFolder`, 550 before `TestClassAndUnitVarsAreNotLocals`, 543 before the follow-up review tests, 523 before the Code Quality and Code Style cores, 522 before `IsFeatureSwitchedOff`, 521, then 519 before the icon path tests, 518, then 512 earlier that day, 506 before that day, 497 before that, 493 on 2026-11-28, 389 on 2026-11-09, 191 on 2026-10-21; `TestHashtableCaseSensitive` was red until the `COMPILERx_UP` defines were resolved, see `STATUS.md`)
+- **603 tests in total on Win64**, all passing on 2026-12-11 (596 before the parser Low tests, 593 before the editor Low tests, 590 before the DFM/PAS Low tests, 586 before the uses-area Low tests, 575 before the Uses Clause Manager placement-trap tests, 560 before the Decirculariser must-keep and `UsesEditBetween` tests, 559 before `TestProjectOutputFileExpandsEnvironmentMacros`, 555 before `TestEmptyEventHandlerCoreDUnitX`, 554 before `TestDefinedButDivergentMacroIsLeftAlone`, 551 before `TestRemoveMissingKeepsMissingOutputFolder`, 550 before `TestClassAndUnitVarsAreNotLocals`, 543 before the follow-up review tests, 523 before the Code Quality and Code Style cores, 522 before `IsFeatureSwitchedOff`, 521, then 519 before the icon path tests, 518, then 512 earlier that day, 506 before that day, 497 before that, 493 on 2026-11-28, 389 on 2026-11-09, 191 on 2026-10-21; `TestHashtableCaseSensitive` was red until the `COMPILERx_UP` defines were resolved, see `STATUS.md`)
 
 ### New Test Data Files
 - **Binary.dfm** - TImage with PNG binary data (hex bytes in `{...}`)
