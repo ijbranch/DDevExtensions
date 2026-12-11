@@ -214,8 +214,8 @@ type
     procedure FileStatus( out FileDate: Integer; out FileSize: Integer ); stdcall;
   end;
 
-  /// <summary>Singleton <see cref="TCompileInterceptorServices"/> instance for the loaded DLL.</summary>
 var
+  /// <summary>Singleton <see cref="TCompileInterceptorServices"/> instance for the loaded DLL.</summary>
   CompileInterceptorServices: TCompileInterceptorServices;
 
 implementation
@@ -339,9 +339,22 @@ function TCompileInterceptorServices.GetFileContent( Filename: PWideChar ): IVir
 var
   Stream            : TStream;
 begin
-  Stream            := ReadFileContent( Filename );
-  if Stream <> nil then
-    Result          := TVirtualStream.Create( Stream, 0 );
+  Result            := nil;
+  try
+    Stream          := ReadFileContent( Filename );
+    if Stream <> nil then
+    try
+      Result        := TVirtualStream.Create( Stream, 0 );
+    except
+      Stream.Free; // not yet owned by a TVirtualStream
+      raise;
+    end;
+  except
+    // An exported stdcall method: nothing may cross back into the calling module.  Bare except: an object raised
+    // by another module's RTL misses "on E: Exception".
+    OutputDebugString( PChar( 'CompileInterceptor: GetFileContent raised ' + ExceptObjectText( ExceptObject ) ) );
+    Result          := nil;
+  end;
 end;
 
 function TCompileInterceptorServices.OpenVirtualFile( Filename: PAnsiChar; out Stream: IVirtualStream ): Boolean;

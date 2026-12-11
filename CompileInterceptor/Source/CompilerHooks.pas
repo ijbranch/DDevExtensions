@@ -23,11 +23,6 @@ interface
 uses
   Winapi.Windows, System.SysUtils, System.Classes, System.Contnrs, FileStreams, System.Variants;
 
-var
-  /// <summary>When True, the C++ compiler write path uses a buffered write stream (legacy option, kept for symmetry).</summary>
-  OptUseWriteCache  : Boolean = True;
-  //LogFile: TextFile;
-
 type
   /// <summary>Pointer to a UTF-8 encoded null-terminated character buffer.</summary>
   PUtf8Char = PAnsiChar;
@@ -97,7 +92,6 @@ type
   public
     constructor Create( const AFilename: UTF8String; AHandle: THandle; AStream: TStream; AOwnsStream: Boolean = True ); overload;
     constructor Create( const AFilename: UTF8String; AHandle: THandle; AVirtualStream: IVirtualStream ); overload;
-    //constructor Create(const AFilename: UTF8String; AHandle: THandle; AVirtualOutStream: IVirtualOutStream); overload;
     destructor Destroy; override;
 
     property Filename: UTF8String read FFilename;
@@ -117,34 +111,8 @@ type
   TMessageLine = class( TObject ) // actually a TCppCompilerMessageLine
   end;
 
-  //TMsgKind = (mkHint, mkWarning, mkError, mkFatal, mkInfo);
   TProgKind = ( pkUnknown, pkCompiler, pkLinker );
 
-  {PComInOut = ^TComInOut;
-  TComInOut = packed record
-    Open: function(const Filename: PAnsiChar): THandle; pascal;
-    Create: function(const Filename: PAnsiChar): THandle; pascal;
-    Close: procedure(hFile: THandle); pascal; // WARNING: CppCompile calls this with handles <= 11 (stdin, stdout, stderr)
-    Seek: function(hFile: THandle; Offset, Origin: Integer): Integer; pascal;
-    Read: function(hFile: THandle; Buffer: PByte; Size: Cardinal): Integer; pascal;
-    Write: function(hFile: THandle; Buffer: PByte; Size: Cardinal): Integer; pascal;
-    FileNameDate: function(const Filename: PAnsiChar): Integer; pascal;
-    FileStatus: function(hFile: THandle; out FileDate: Integer; out FileSize: Integer): Integer; pascal;
-
-    LinkerSetErrorCount: procedure(Count: Cardinal); pascal;
-    LinkerIdle: procedure; pascal;
-
-    GetCurTime: function: Integer; pascal;
-    BMessage: procedure(MsgKind: TMsgKind; Code: Integer; const Filename: PAnsiChar; Line, StartColumn, EndColumn: Integer; const Msg: PAnsiChar); pascal;
-    Progress: function(Kind: TProgKind; const Filename: PAnsiChar; CurLines, TotalLines: Integer): Integer; pascal;
-    PostDependentFilename: function(const Filename, DepFilename: PAnsiChar; Age: Integer; AFileInfo: TCompilerFileInfo): Boolean; pascal;
-    IdeEnableBrowser: procedure; pascal;
-    IdeEnableKibitzing: procedure(p1: PAnsiChar); pascal;
-    KibizProgress: function: Boolean; pascal;
-    MultiLineMessage: function(MsgKind: TMsgKind; Code: Integer; const Filename: PAnsiChar; Line, StartColumn, EndColumn: Integer;
-      const Msg: PAnsiChar; ParentMessageLine: TMessageLine): TMessageLine; pascal;
-    FileFlush: procedure(hFile: THandle); pascal; // C++Builder XE+
-  end;}
 
   PPascalComInOut = ^TPascalComInOut;
   TPascalComInOut = packed record
@@ -219,14 +187,8 @@ type
     end;
   }
 
-  {procedure CppInitialize(const ComInOut: TComInOut); stdcall;
-    external 'bccide.dll' name 'CppInitialize';}
 
 var
-  //  ComInOut: TComInOut;
-  //  OrgComInOut: PComInOut;
-  //  OrgCppStreamData: TOrgStreamData;
-  //  OrgRcComInOut: PComInOut;
   PascalComInOut    : PPascalComInOut;
   OrgPascalComInOut : TPascalComInOut;
   OrgPascalStreamData: TOrgStreamData;
@@ -248,54 +210,6 @@ begin
   if Result = nil then
     Result          := P; // points to #0
 end;
-{
-function StrIsAscii(P: PAnsiChar): Boolean;
-begin
-  if P <> nil then
-  begin
-    while (P^ <> #0) and (Byte(P^) and $80 = 0) do
-      Inc(P);
-    Result := P^ = #0;
-  end
-  else
-    Result := False;
-end;
-
-function StrAnsiToUtf8(P: PAnsiChar): PUtf8Char;
-var
-  W: PWideChar;
-  AnsiLen, WideLen, Utf8Len: Integer;
-begin
-  AnsiLen := StrLen(P);
-  WideLen := MultiByteToWideChar(CP_ACP, 0, P, AnsiLen, nil, 0);
-  GetMem(W, (WideLen + 1) * SizeOf(WideChar));
-  W[WideLen] := #0;
-  MultiByteToWideChar(CP_ACP, 0, P, AnsiLen, W, WideLen);
-
-  Utf8Len := WideCharToMultiByte(CP_UTF8, 0, W, WideLen, nil, 0, nil, nil);
-  GetMem(Result, (Utf8Len + 1) * SizeOf(AnsiChar));
-  Result[Utf8Len] := #0;
-  WideCharToMultiByte(CP_UTF8, 0, W, WideLen, Result, Utf8Len, nil, nil);
-end;
-
-function StrUtf8ToAnsi(P: PUtf8Char): PAnsiChar;
-var
-  W: PWideChar;
-  AnsiLen, WideLen, Utf8Len: Integer;
-begin
-  Utf8Len := StrLen(P);
-  WideLen := MultiByteToWideChar(CP_UTF8, 0, P, Utf8Len, nil, 0);
-  GetMem(W, (WideLen + 1) * SizeOf(WideChar));
-  W[WideLen] := #0;
-  MultiByteToWideChar(CP_UTF8, 0, P, Utf8Len, W, WideLen);
-
-  AnsiLen := WideCharToMultiByte(CP_ACP, 0, W, WideLen, nil, 0, nil, nil);
-  GetMem(Result, (AnsiLen + 1) * SizeOf(AnsiChar));
-  Result[AnsiLen] := #0;
-  WideCharToMultiByte(CP_ACP, 0, W, WideLen, Result, AnsiLen, nil, nil);
-end;
-}
-
 function UTF8Encode( US: PWideChar ): RawByteString;
 var
   L                 : Integer;
@@ -466,123 +380,6 @@ begin
   end;
 end;
 
-(*
-{------------------------------------------------------------------------------}
-{------------------------------------------------------------------------------}
-{ C++ Compiler Callbacks                                                       }
-{------------------------------------------------------------------------------}
-function Compiler_Open(const Filename: PAnsiChar): THandle; pascal;
-begin
-  Result := THandle(OpenCompilerFile(Filename, @OrgCppStreamData));
-end;
-
-function Compiler_Create(const Filename: PAnsiChar): THandle; pascal;
-
-  procedure FileCreateError(Filename: PAnsiChar);
-  begin
-    { Show the user what file could not be created. }
-//    MessagePane.CompilerMessage(CompileInfo, mkError, -1, -1, 1013,
-//      CompileInfo.CurrentSourceFilename, 'F1013 ' + Format(RsCannotCreateFile, [string(Filename)]));
-  end;
-
-var
-  hFile: THandle;
-begin
-  hFile := THandle(OrgComInOut.Create(Filename));
-  if (hFile = 0) or (hFile = INVALID_HANDLE_VALUE) then
-  begin
-    FileCreateError(Filename);
-    Result := hFile;
-  end
-  else
-  begin
-    if OptUseWriteCache then
-      Result := THandle(TOpenFile.Create(Filename, hFile, TBufferedWriteStream.Create(hFile, @OrgCppStreamData), True))
-    else
-      Result := THandle(TOpenFile.Create(Filename, hFile, TOrgStream.Create(hFile, @OrgCppStreamData), True));
-  end;
-end;
-
-procedure Compiler_Close(hFile: THandle); pascal;
-var
-  h: THandle;
-begin
-  if hFile > 11 then // do not close standard handles
-  begin
-    h := TOpenFile(hFile).Handle;
-    TOpenFile(hFile).Free;
-    if h <> INVALID_HANDLE_VALUE then
-      OrgComInOut.Close(h);
-  end;
-end;
-
-function Compiler_Seek(hFile: THandle; Offset, Origin: Integer): Integer; pascal;
-begin
-  Result := TOpenFile(hFile).Stream.Seek(Offset, Origin);
-end;
-
-function Compiler_Read(hFile: THandle; Buffer: PByte; Size: Cardinal): Integer; pascal;
-begin
-  Result := TOpenFile(hFile).Stream.Read(Buffer^, Size);
-end;
-
-function Compiler_Write(hFile: THandle; Buffer: PByte; Size: Cardinal): Integer; pascal;
-begin
-  Result := TOpenFile(hFile).Stream.Write(Buffer^, Size);
-end;
-
-function Compiler_FileNameDate(const Filename: PAnsiChar): Integer; pascal;
-begin
-  Result := OrgComInOut.FileNameDate(Filename);
-end;
-
-function Compiler_FileStatus(hFile: THandle; out FileDate: Integer; out FileSize: Integer): Integer; pascal;
-var
-  Size: Integer;
-begin
-  if TOpenFile(hFile).Handle <> INVALID_HANDLE_VALUE then
-    Result := OrgComInOut.FileStatus(TOpenFile(hFile).Handle, FileDate, FileSize)
-  else
-  begin
-    FileDate := Compiler_FileNameDate(PAnsiChar(TOpenFile(hFile).Filename));
-    Result := 0;
-  end;
-  if TOpenFile(hFile).Stream.ClassType <> TOrgStream then
-  begin
-    Size := TOpenFile(hFile).Stream.Size;
-    if Size > 1 then Result := 0 else Result := -1;
-    FileSize := Size;
-  end;
-end;
-
-procedure Compiler_BMessage(MsgKind: TMsgKind; Code: Integer; const Filename: PAnsiChar; Line, StartColumn, EndColumn: Integer; const Msg: PAnsiChar); pascal;
-begin
-  OrgComInOut.BMessage(MsgKind, Code, Filename, Line, StartColumn, EndColumn, Msg);
-end;
-
-function Compiler_MultiLineMessage(MsgKind: TMsgKind; Code: Integer; const Filename: PAnsiChar; Line, StartColumn, EndColumn: Integer;
-  const Msg: PAnsiChar; ParentMessageLine: TMessageLine): TMessageLine; pascal;
-begin
-  Result := OrgComInOut.CompilerMessage(MsgKind, Code, Filename, Line, StartColumn, EndColumn, Msg, ParentMessageLine);
-end;
-
-function Compiler_PostDependentFilename(const Filename, DepFilename: PAnsiChar; Age: Integer; AFileInfo: TCompilerFileInfo): Boolean; pascal;
-begin
-  Result := OrgComInOut.PostDependentFilename(Filename, DepFilename, Age, AFileInfo);
-end;
-
-procedure Compiler_FileFlush(hFile: THandle); pascal;
-var
-  h: THandle;
-begin
-  if hFile > 11 then // do not close standard handles
-  begin
-    h := TOpenFile(hFile).Handle;
-    if h <> INVALID_HANDLE_VALUE then
-      OrgComInOut.FileFlush(h);
-  end;
-end;
-*)
 {------------------------------------------------------------------------------}
 { Pascal Compiler Callbacks                                                    }
 {------------------------------------------------------------------------------}
@@ -592,7 +389,6 @@ begin
   Result            := THandle( OpenCompilerFile( Filename, @OrgPascalStreamData ) );
   if Result <> INVALID_HANDLE_VALUE then
     MyHandles.Add( Pointer( Result ), Pointer( 1 ) );
-  //WriteLn(LogFile, 'OpenFile(', Filename, ') = ', IntToHex(Result, 8));
 end;
 
 function CreatePascalFile( const Filename: PAnsiChar ): THandle; pascal;
@@ -624,7 +420,6 @@ begin
       MyHandles.Add( Pointer( Result ), Pointer( 1 ) );
     end;
   end;
-  //WriteLn(LogFile, 'CreateFile(', Filename, ') = ', IntToHex(Result, 8));
 end;
 
 function CreateVPascalFile( const Filename: PAnsiChar ): THandle; pascal;
@@ -656,7 +451,21 @@ begin
       MyHandles.Add( Pointer( Result ), Pointer( 1 ) );
     end;
   end;
-  //WriteLn(LogFile, 'CreateFileV(', Filename, ') = ', IntToHex(Result, 8));
+end;
+
+/// <summary>
+/// Reports, as a compiler warning, an exception an interceptor's stream raised inside one of the compiler's file
+/// callbacks.  Call it only from an except block ( it reads <c>ExceptObject</c> ).  The callbacks catch everything:
+/// an exception must not unwind through the compiler's frames, and one raised by another module's RTL misses
+/// <c>on E: Exception</c>.
+/// </summary>
+/// <param name="AFile">The open file whose stream raised.</param>
+/// <param name="Operation">The callback, for the message ( Read, Seek, ... ).</param>
+procedure ReportStreamFault( AFile: TOpenFile; const Operation: string );
+begin
+  if Assigned( OrgPascalComInOut.BMessage ) then
+    OrgPascalComInOut.BMessage( mkWarning, 0, PAnsiChar( AFile.Filename ), 0, 0, 0,
+      PAnsiChar( UTF8Encode( 'CompilerInterceptor: ' + Operation + ' raised ' + ExceptObjectText( ExceptObject ) ) ) );
 end;
 
 procedure ClosePascalFile( hFile: THandle ); pascal;
@@ -668,8 +477,14 @@ begin
     if MyHandles.Remove( Pointer( hFile ) ) <> nil then
     begin
       h             := TOpenFile( hFile ).Handle;
-      //WriteLn(LogFile, 'CloseFile(', TOpenFile(hFile).Filename, ')');
-      TOpenFile( hFile ).Free;
+      try
+        TOpenFile( hFile ).Free; // releases the interceptor's stream, whose destructor may raise
+      except
+        // Bare except: see ReportStreamFault.  The compiler's own handle is still closed below.
+        if Assigned( OrgPascalComInOut.BMessage ) then
+          OrgPascalComInOut.BMessage( mkWarning, 0, nil, 0, 0, 0,
+            PAnsiChar( UTF8Encode( 'CompilerInterceptor: Close raised ' + ExceptObjectText( ExceptObject ) ) ) );
+      end;
     end
     else
       h             := hFile;
@@ -691,13 +506,18 @@ end;
 
 function SeekPascalFile( hFile: THandle; Offset, Origin: Integer ): Integer; pascal;
 begin
-  //WriteLn(LogFile, 'SeekFile(', TOpenFile(hFile).Filename, ', ', Offset, ', ', Origin, ')');
   if ( hFile <> INVALID_HANDLE_VALUE ) and MyHandles.Exists( Pointer( hFile ) ) then
   begin
-    if TOpenFile( hFile ).Stream <> nil then
-      Result        := TOpenFile( hFile ).Stream.Seek( Offset, Origin )
-    else
-      Result        := TOpenFile( hFile ).VirtualStream.Seek( Offset, Origin );
+    try
+      if TOpenFile( hFile ).Stream <> nil then
+        Result      := TOpenFile( hFile ).Stream.Seek( Offset, Origin )
+      else
+        Result      := TOpenFile( hFile ).VirtualStream.Seek( Offset, Origin );
+    except
+      // Bare except: see ReportStreamFault
+      ReportStreamFault( TOpenFile( hFile ), 'Seek' );
+      Result        := -1;
+    end;
   end
   else
     Result          := OrgPascalComInOut.Seek( hFile, Offset, Origin );
@@ -705,13 +525,18 @@ end;
 
 function ReadPascalFile( hFile: THandle; Buffer: PByte; Size: Cardinal ): Integer; pascal;
 begin
-  //WriteLn(LogFile, 'ReadFile(', TOpenFile(hFile).Filename, ', ', Size, ')');
   if ( hFile <> INVALID_HANDLE_VALUE ) and MyHandles.Exists( Pointer( hFile ) ) then
   begin
-    if TOpenFile( hFile ).Stream <> nil then
-      Result        := TOpenFile( hFile ).Stream.Read( Buffer^, Size )
-    else
-      Result        := TOpenFile( hFile ).VirtualStream.Read( Buffer^, Size );
+    try
+      if TOpenFile( hFile ).Stream <> nil then
+        Result      := TOpenFile( hFile ).Stream.Read( Buffer^, Size )
+      else
+        Result      := TOpenFile( hFile ).VirtualStream.Read( Buffer^, Size );
+    except
+      // Bare except: see ReportStreamFault
+      ReportStreamFault( TOpenFile( hFile ), 'Read' );
+      Result        := -1;
+    end;
   end
   else
     Result          := OrgPascalComInOut.Read( hFile, Buffer, Size );
@@ -719,13 +544,18 @@ end;
 
 function WritePascalFile( hFile: THandle; Buffer: PByte; Size: Cardinal ): Integer; pascal;
 begin
-  //WriteLn(LogFile, 'WriteFile(', TOpenFile(hFile).Filename, ', ', Size, ')');
   if ( hFile <> INVALID_HANDLE_VALUE ) and MyHandles.Exists( Pointer( hFile ) ) then
   begin
-    if TOpenFile( hFile ).Stream <> nil then
-      Result        := TOpenFile( hFile ).Stream.Write( Buffer^, Size )
-    else
-      Result        := IVirtualOutStream( TOpenFile( hFile ).VirtualStream ).Write( Buffer^, Size );
+    try
+      if TOpenFile( hFile ).Stream <> nil then
+        Result      := TOpenFile( hFile ).Stream.Write( Buffer^, Size )
+      else
+        Result      := IVirtualOutStream( TOpenFile( hFile ).VirtualStream ).Write( Buffer^, Size );
+    except
+      // Bare except: see ReportStreamFault
+      ReportStreamFault( TOpenFile( hFile ), 'Write' );
+      Result        := -1;
+    end;
   end
   else
     Result          := OrgPascalComInOut.Write( hFile, Buffer, Size );
@@ -739,10 +569,18 @@ begin
       Result        := OrgPascalComInOut.FileStatus( TOpenFile( hFile ).Handle, FileDate, FileSize )
     else
     begin
-      TOpenFile( hFile ).VirtualStream.FileStatus( FileDate, FileSize );
+      try
+        TOpenFile( hFile ).VirtualStream.FileStatus( FileDate, FileSize );
+      except
+        // Bare except: see ReportStreamFault
+        ReportStreamFault( TOpenFile( hFile ), 'FileStatus' );
+        FileDate    := 0;
+        FileSize    := -1;
+      end;
       if FileDate = 0 then
         OrgPascalComInOut.FileStatus( TOpenFile( hFile ).Handle, FileDate, Result );
-      if FileSize > 1 then
+      // An empty or one-byte virtual file is a file: only a negative size says there is none ( it was > 1 )
+      if FileSize >= 0 then
         Result      := 0
       else
         Result      := -1;
@@ -750,7 +588,6 @@ begin
   end
   else
     Result          := OrgPascalComInOut.FileStatus( hFile, FileDate, FileSize );
-  //WriteLn(LogFile, 'FileStatus(', TOpenFile(hFile).Filename, ', ', FileDate, ', ', FileSize, ')');
 end;
 
 function FileNameDate( const Filename: PAnsiChar ): Integer; pascal;
@@ -838,12 +675,6 @@ end;
 
 procedure UpdateOrgStreamFunctions;
 begin
-  //  OrgCppStreamData.Open := OrgComInOut.Open;
-  //  OrgCppStreamData.Seek := OrgComInOut.Seek;
-  //  OrgCppStreamData.Read := OrgComInOut.Read;
-  //  OrgCppStreamData.Write := OrgComInOut.Write;
-  //  OrgCppStreamData.FileStatus := OrgCppStreamData.FileStatus;
-
   OrgPascalStreamData.Open := OrgPascalComInOut.Open;
   OrgPascalStreamData.Seek := OrgPascalComInOut.Seek;
   OrgPascalStreamData.Read := OrgPascalComInOut.Read;
@@ -902,33 +733,9 @@ end;
 
 procedure InitCompileInterceptor;
 const
-  // = 9
-//  CPPCompilerInitSymbol9 = '@Pascppcominout@CPPCompilerInit$qqrpqqsr28Pascppcominout@TCppCallbacks$v';
-  PascalWin32CompilerInitSymbol9 = '@Pascppcominout@PascalCompilerInit$qqrpqqsr25Pascppcominout@TCallbacks$v';
-
-  // >= 10
-//  CPPCompilerInitSymbol10 = '@Pascppcominout@CPPCompilerInit$qqrpqqsr28Pascppcominout@TCppCallbacks$v';
-  PascalWin32CompilerInitSymbol10 = '@Pascppcominout@PascalWin32CompilerInit$qqrpqqsr25Pascppcominout@TCallbacks$v';
-  AnsiCompilerInitSymbol10 = '@Pascppcominout@AnsiCompilerInit$qqrpqqsr28Pascppcominout@TCppCallbacks$v'; {RcCompiler}
-
-  // >= 15
-//  sGetCppCallbacks = '@Pascppcominout@GetCppCallbacks$qqrv';
   sGetDccCallbacks  = '@Pascppcominout@GetDccCallbacks$qqrv';
-
-  // in [5, 6, 7]
-//  CPPCompilerInitSymbol5 = '@Cominout@CPPCompilerInit$qqrpqqsr22Cominout@TCppCallbacks$v';
-  PascalWin32CompilerInitSymbol5 = '@Cominout@PascalCompilerInit$qqrpqqsr19Cominout@TCallbacks$v';
-
 var
-  PascalWin32CompilerInitSymbol: PAnsiChar;
-  //  CPPCompilerInitSymbol: PAnsiChar;
-  //  AnsiCompilerInitSymbol: PAnsiChar;
-
-  //  GetCppCallbacks: function: PComInOut;
   GetDccCallbacks   : function: PPascalComInOut;
-
-  //  Proc: ^PComInOut;
-  PascalProc        : ^PPascalComInOut;
   Services          : IOTAServices50;
 begin
   if Assigned( CompileInterceptorServices ) or InterceptorFinalized then
@@ -957,95 +764,19 @@ begin
   Exit;
 {$ENDIF}
 
-  if DelphiVer < 15 then
+  // Delphi XE and later: the Delphi 5-2010 lookups by mangled init symbol are removed ( every IDE we build for
+  // is 10.2 or later, DelphiVer 25 or more ).  Loaded into an older IDE, GetDccCallbacks is not found and
+  // nothing is patched.
+  GetDccCallbacks := GetProcAddress( GetModuleHandle( delphicoreide_bpl ), sGetDccCallbacks );
+  if Assigned( GetDccCallbacks ) then
   begin
-    if DelphiVer = 9 then
-    begin
-      //    CPPCompilerInitSymbol := CPPCompilerInitSymbol9;
-      PascalWin32CompilerInitSymbol := PascalWin32CompilerInitSymbol9;
-      //    AnsiCompilerInitSymbol := CPPCompilerInitSymbol9;
-    end
-    else if DelphiVer >= 10 then
-    begin
-      //    CPPCompilerInitSymbol := CPPCompilerInitSymbol10;
-      PascalWin32CompilerInitSymbol := PascalWin32CompilerInitSymbol10;
-      //    AnsiCompilerInitSymbol := AnsiCompilerInitSymbol10;
-    end
-    else
-    begin
-      //    CPPCompilerInitSymbol := CPPCompilerInitSymbol5;
-      PascalWin32CompilerInitSymbol := PascalWin32CompilerInitSymbol5;
-      //    AnsiCompilerInitSymbol := CPPCompilerInitSymbol5;
-    end;
+    PascalComInOut := GetDccCallbacks( );
+    OrgPascalComInOut := PascalComInOut^;
 
-    //  Proc := GetProcAddress(GetModuleHandle(delphicoreide_bpl), CPPCompilerInitSymbol);
-    //  if Proc <> nil then
-    //  begin
-    //    Proc := Pointer(Cardinal(Proc) + 1);
-    //    OrgComInOut := Proc^;
-    //    ComInOut := OrgComInOut^;
-    //
-    //{    ComInOut.Open := Compiler_Open;
-    //    ComInOut.Create := Compiler_Create;
-    //    ComInOut.Close := Compiler_Close;
-    //    ComInOut.Seek := Compiler_Seek;
-    //    ComInOut.Read := Compiler_Read;
-    //    ComInOut.Write := Compiler_Write;
-    //    ComInOut.FileNameDate := Compiler_FileNameDate;
-    //    ComInOut.FileStatus := Compiler_FileStatus;
-    //
-    //    ComInOut.PostDependentFilename := Compiler_PostDependentFilename;
-    //    ComInOut.BMessage := Compiler_BMessage;
-    //    ComInOut.CompilerMessage := Compiler_MultiLineMessage;
-    //    if DelphiVer >= 15 then
-    //      ComInOut.FileFlush := Compiler_FileFlush;
-    //}
-    //
-    //    //CppInitialize(ComInOut);
-    //  end;
-
-    //  if DelphiVer >= 10 then
-    //  begin
-    //    Proc := GetProcAddress(GetModuleHandle(delphicoreide_bpl), AnsiCompilerInitSymbol);
-    //    if Proc <> nil then
-    //    begin
-    //      Proc := Pointer(Cardinal(Proc) + 1);
-    //      OrgRcComInOut := Proc^;
-    //    end;
-    //  end
-    //  else
-    //    OrgRcComInOut := OrgComInOut;
-
-    PascalProc      := GetProcAddress( GetModuleHandle( delphicoreide_bpl ), PascalWin32CompilerInitSymbol );
-    if PascalProc <> nil then
-    begin
-      if DelphiVer >= 10 then
-        PascalProc  := Pointer( Cardinal( PascalProc ) + 10 )
-      else
-        PascalProc  := Pointer( Cardinal( PascalProc ) + 1 );
-      PascalComInOut := PascalProc^;
-      OrgPascalComInOut := PascalComInOut^;
-
-      SetPascalComInOutIfSane;
-    end;
-
-  end
-  else
-  begin
-    // Delphi XE+
-    GetDccCallbacks := GetProcAddress( GetModuleHandle( delphicoreide_bpl ), sGetDccCallbacks );
-    if Assigned( GetDccCallbacks ) then
-    begin
-      PascalComInOut := GetDccCallbacks( );
-      OrgPascalComInOut := PascalComInOut^;
-
-      SetPascalComInOutIfSane;
-    end;
+    SetPascalComInOutIfSane;
   end;
 
   UpdateOrgStreamFunctions;
-  //AssignFile(LogFile, 'C:\Debug.txt');
-  //Rewrite(LogFile);
 
   IDENotifier       := TIDENotifier.Create( nil );
   if SupportsIDEServices( Services ) then
@@ -1215,9 +946,6 @@ end;
 procedure TIDENotifier.BeforeCompile( const Project: IInterface; IsCodeInsight: Boolean;
   var Cancel: Boolean );
 var
-  {  Names: TOTAOptionNameArray;
-    I: Integer;
-    f: TextFile;}
   Options           : IOTAOptions;
   ProjectFilename   : string;
   SourcePaths, UnitPaths, DcuOutputDir: string;
@@ -1235,31 +963,14 @@ begin
     begin
       { Project Options }
       Options       := nil;
-      case DelphiVer of
-        1..4: raise Exception.Create( 'Delphi version is not supported' );
-        5: Options  := IOTAProject_50( Project ).ProjectOptions;
-        6: Options  := IOTAProject_60( Project ).ProjectOptions;
-        7: Options  := IOTAProject_70( Project ).ProjectOptions;
-        9..14:
-          begin
-            if Supports( Project, IOTAProject90_140, Prj ) then
-            begin
-              if ( IOTAProject90_140( Prj ).Personality = sDelphiPersonality ) or
-                ( IOTAProject90_140( Prj ).Personality = sDelphiDotNetPersonality ) then
-                Options := IOTAProject90_140( Prj ).ProjectOptions
-              else
-                Exit; // nothing to do
-            end;
-          end;
-      else
-        if Supports( Project, IOTAProject, Prj ) then
-        begin
-          if ( Prj.Personality = sDelphiPersonality ) or
-            ( Prj.Personality = sDelphiDotNetPersonality ) then
-            Options := Prj.ProjectOptions
-          else
-            Exit; // nothing to do
-        end;
+      // The Delphi 1-2010 cases ( version-specific interface casts ) were unreachable and are removed
+      if Supports( Project, IOTAProject, Prj ) then
+      begin
+        if ( Prj.Personality = sDelphiPersonality ) or
+          ( Prj.Personality = sDelphiDotNetPersonality ) then
+          Options   := Prj.ProjectOptions
+        else
+          Exit; // nothing to do
       end;
       if Options <> nil then
       begin
@@ -1268,7 +979,9 @@ begin
         UnitPaths   := VarToStr( Options.Values[ 'UnitDir' ] );
         Options     := nil;
       end;
-      ProjectFilename := IOTAModule40( Project ).FileName;
+      // Through the interface Supports returned: a hard cast of Project read a method slot of whatever it was
+      if Prj <> nil then
+        ProjectFilename := Prj.FileName;
     end;
 
     { Environment Options }
@@ -1279,12 +992,6 @@ begin
     Services.CompileProject( ProjectFilename, UnitPaths, SourcePaths, DcuOutputDir,
       IsCodeInsight, Cancel );
 
-    {  Names := Options.GetOptionNames;
-      AssignFile(f, 'C:\EnvNames.txt');
-      Rewrite(f);
-      for I := 0 to High(Names) do
-        WriteLn(f, Names[I].Name, ' = ', VarToStr(Options.Values[Names[I].Name]));
-      CloseFile(f);}
   except
     // Bare except: an object raised by another module's RTL misses "on E: Exception"
     if Assigned( OrgPascalComInOut.BMessage ) then
