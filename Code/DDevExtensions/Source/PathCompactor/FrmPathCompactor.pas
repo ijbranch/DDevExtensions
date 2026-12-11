@@ -398,7 +398,7 @@ begin
     if clbPathTypes.Checked[ I ] then
     begin
       SetLength( Result, Length( Result ) + 1 );
-      Result[ High( Result ) ] := TLibraryPathType( Integer( clbPathTypes.Items.Objects[ I ] ) );
+      Result[ High( Result ) ] := TLibraryPathType( NativeInt( clbPathTypes.Items.Objects[ I ] ) );
     end;
 end;
 
@@ -1086,14 +1086,17 @@ end;
 /// <summary>Appends a text file's content to AText; a file that cannot be read is skipped.</summary>
 /// <param name="AFileName">The file.</param>
 /// <param name="AText">Receives the content.</param>
+/// <param name="AContent">The content read, or empty when the file could not be read.</param>
 /// <returns>True when the file was read.</returns>
-function AppendFileText( const AFileName: string; AText: TStringBuilder ): Boolean;
+function AppendFileText( const AFileName: string; AText: TStringBuilder; out AContent: string ): Boolean; overload;
 begin
   Result            := False;
+  AContent          := '';
   if not FileExists( AFileName ) then
     Exit;
   try
-    AText.AppendLine( TFile.ReadAllText( AFileName ) );
+    AContent        := TFile.ReadAllText( AFileName );
+    AText.AppendLine( AContent );
     Result          := True;
   except
     on EInOutError do
@@ -1105,6 +1108,16 @@ begin
     on EEncodingError do
       ;
   end;
+end;
+
+/// <summary>Appends a text file's content to AText; a file that cannot be read is skipped.</summary>
+/// <param name="AFileName">The file.</param>
+/// <param name="AText">Receives the content.</param>
+/// <returns>True when the file was read.</returns>
+function AppendFileText( const AFileName: string; AText: TStringBuilder ): Boolean; overload;
+begin
+  var Content       : string;
+  Result            := AppendFileText( AFileName, AText, Content );
 end;
 
 function TFormPathCompactor.CollectReferenceText( out AScanned: string ): string;
@@ -1148,8 +1161,11 @@ begin
                 Text.AppendLine( Level.GetValue( Level.Properties[ P ], False ) );
           end;
 
-        if AppendFileText( Project.FileName, Text ) then
-          for var Match in TRegEx.Matches( TFile.ReadAllText( Project.FileName ), 'Project="([^"]+\.optset)"',
+        // The option sets are found in the text already read, never by reading the file a second time outside
+        // AppendFileText's guard ( a file locked between the two reads raised out of the scan ).
+        var ProjectText : string;
+        if AppendFileText( Project.FileName, Text, ProjectText ) then
+          for var Match in TRegEx.Matches( ProjectText, 'Project="([^"]+\.optset)"',
             [ roIgnoreCase ] ) do
             if AppendFileText( TPath.Combine( ExtractFilePath( Project.FileName ), Match.Groups[ 1 ].Value ), Text ) then
               Inc( OptionSets );

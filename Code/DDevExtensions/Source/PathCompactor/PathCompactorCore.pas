@@ -876,8 +876,11 @@ var
 begin
   Result            := '';
   Count             := 0;
+  var Changed       := False;
   for I := Low( FEntries ) to High( FEntries ) do
   begin
+    if FEntries[ I ].Drop or ( ( FEntries[ I ].NewRaw <> '' ) and ( FEntries[ I ].NewRaw <> FEntries[ I ].Raw ) ) then
+      Changed       := True;
     if FEntries[ I ].Drop then
       Continue;
 
@@ -900,6 +903,11 @@ begin
     raise EPathCompactorError.CreateFmt(
       'Path count mismatch while rebuilding %s / %s: expected %d, produced %d',
       [ FPlatformName, FPathType.ToDisplayName, Expected, Count ] );
+
+  // Nothing dropped or rewritten: the stored value is kept as it is, so a set that differs only in the
+  // splitter's tidying ( spaces, empty entries ) is neither rewritten nor backed up.
+  if not Changed then
+    Result          := FOriginal;
 end;
 
 function TPathSet.KeptCount: Integer;
@@ -1190,13 +1198,15 @@ begin
   // Find the shortest RAW prefix of the entry that expands to APrefix. For an
   // entry stored as "$(BDS)\source" that is 6 characters, not 46 — which is
   // exactly why saving must be scored here and not in expanded space.
+  // Joined by position, so the empty segments that open a UNC path ( \\server\share ) keep their separators.
   Segments          := AEntry.Raw.Split( [ PathDelim ] );
   Trial             := '';
   for I := Low( Segments ) to High( Segments ) do
   begin
-    if Trial <> '' then
-      Trial         := Trial + PathDelim;
-    Trial           := Trial + Segments[ I ];
+    if I = Low( Segments ) then
+      Trial         := Segments[ I ]
+    else
+      Trial         := Trial + PathDelim + Segments[ I ];
 
     if SameText( NormalisePath( ExpandLibraryMacros( Trial, FMacros ) ), APrefix ) then
       Exit( Length( Trial ) );
@@ -1236,18 +1246,24 @@ begin
         if Entries[ I ].Opaque or Entries[ I ].Drop or ( Entries[ I ].Expanded = '' ) then
           Continue;
 
+        // Joined by position, so a UNC path keeps its leading \\ ( "", "", server, share, ... ).
         Segments    := Entries[ I ].Expanded.Split( [ PathDelim ] );
         Prefix      := '';
         for J := Low( Segments ) to High( Segments ) - 1 do
         begin
-          if Prefix <> '' then
-            Prefix  := Prefix + PathDelim;
-          Prefix    := Prefix + Segments[ J ];
+          if J = Low( Segments ) then
+            Prefix  := Segments[ J ]
+          else
+            Prefix  := Prefix + PathDelim + Segments[ J ];
 
           if Length( Prefix ) < MinPrefixLength then
             Continue;
-          // A bare drive root is never worth a variable.
+          // A bare drive root is never worth a variable, nor is a bare server ( \\server ) or a device or
+          // long-path prefix ( \\?\C:, \\.\C: ): a UNC prefix starts at \\server\share.
           if ( Length( Prefix ) <= 3 ) or ( Pos( PathDelim, Prefix ) = 0 ) then
+            Continue;
+          if Prefix.StartsWith( '\\' ) and ( ( J - Low( Segments ) < 3 ) or
+            ( ( Prefix.StartsWith( '\\?\' ) or Prefix.StartsWith( '\\.\' ) ) and ( J - Low( Segments ) < 4 ) ) ) then
             Continue;
 
           // Tally case-insensitively, but remember the first casing seen so the

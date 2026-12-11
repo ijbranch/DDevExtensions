@@ -1,3 +1,3 @@
 @SET majorversion=3
 @SET minorversion=26
-@SET releaseversion=38
+@SET releaseversion=39

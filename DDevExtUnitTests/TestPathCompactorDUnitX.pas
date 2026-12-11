@@ -159,6 +159,20 @@ type
     /// </summary>
     [ Test ]
     procedure TestFindFileInDirsSkipsCurrentDir;
+    /// <summary>
+    /// Proves UNC entries are compacted: the proposed variable keeps the leading \\ ( the segment join once dropped
+    /// it, so no UNC prefix ever matched and junk "server\share" candidates were tallied ), and every
+    /// entry is rewritten to use the variable ( review 2026-12-10, paths L6 ); a bare \\server is never proposed.
+    /// </summary>
+    [ Test ]
+    procedure TestUncEntriesAreCompacted;
+    /// <summary>
+    /// Proves a set with nothing dropped or rewritten is returned exactly as stored, spaces and empty entries
+    /// included, so Apply neither rewrites nor backs it up; once something does change, the tidied form is
+    /// written ( review 2026-12-10, paths L7 ).
+    /// </summary>
+    [ Test ]
+    procedure TestUnchangedSetKeepsItsStoredForm;
   end;
 
 implementation
@@ -1184,6 +1198,64 @@ begin
   finally
     SetCurrentDir( sOldDir );
     TDirectory.Delete( sRoot, True );
+  end;
+end;
+
+procedure TTestPathCompactor.TestUncEntriesAreCompacted;
+var
+  Macros            : TStringList;
+  Analysis          : TPathCompactorAnalysis;
+begin
+  Macros            := MakeMacros( [ ] );
+  Analysis          := MakeAnalysis( Macros );
+  try
+    Analysis.MinNetSaving := 10;
+    Analysis.AddPathSet( 'Win64', lptSearchPath,
+      '\\FileServer\Builds\Vendor\Suite\Lib\Alpha;\\FileServer\Builds\Vendor\Suite\Lib\Beta;' +
+      '\\FileServer\Builds\Vendor\Suite\Lib\Gamma' );
+    Analysis.Analyse;
+    var Vars        := Analysis.AcceptedVariables;
+    Assert.IsTrue( Length( Vars ) > 0, 'no variable proposed for UNC entries' );
+    Assert.StartsWith( '\\FileServer\Builds\', Vars[ 0 ].Prefix, False, 'the variable lost the UNC form' );
+    var Parts       := Analysis.Sets[ 0 ].BuildResult.Split( [ ';' ] );
+    Assert.AreEqual( 3, Integer( Length( Parts ) ), 'entry count' );
+    for var Part in Parts do
+      Assert.StartsWith( '$(' + Vars[ 0 ].Name + ')', Part, False, 'an entry was not rewritten: ' + Part );
+  finally
+    Analysis.Free;
+  end;
+
+  // Three shares on one server: the only common prefix is the bare server, which is no folder.
+  Analysis          := MakeAnalysis( Macros );
+  try
+    Analysis.MinNetSaving := 1;
+    Analysis.AddPathSet( 'Win64', lptSearchPath,
+      '\\BuildFileServerName\ShareOne\Lib;\\BuildFileServerName\ShareTwo\Lib;\\BuildFileServerName\ShareThree\Lib' );
+    Analysis.Analyse;
+    Assert.AreEqual( 0, Integer( Length( Analysis.AcceptedVariables ) ), 'a bare \\server was proposed as a variable' );
+  finally
+    Analysis.Free;
+    Macros.Free;
+  end;
+end;
+
+procedure TTestPathCompactor.TestUnchangedSetKeepsItsStoredForm;
+var
+  Macros            : TStringList;
+  Analysis          : TPathCompactorAnalysis;
+begin
+  Macros            := MakeMacros( [ ] );
+  Analysis          := MakeAnalysis( Macros );
+  try
+    Analysis.RemoveDuplicates := True;
+    Analysis.AddPathSet( 'Win64', lptSearchPath, ' C:\A ;;C:\B' );
+    Analysis.AddPathSet( 'Win64', lptBrowsingPath, ' C:\A ;;C:\A' );
+    Analysis.Analyse;
+    Assert.AreEqual( ' C:\A ;;C:\B', Analysis.Sets[ 0 ].BuildResult, 'an unchanged set must be returned as stored' );
+    Assert.AreEqual( 'C:\A', Analysis.Sets[ 1 ].BuildResult, 'a changed set is written in its tidied form' );
+  finally
+    Analysis.Free;
+    Macros.Free;
   end;
 end;
 

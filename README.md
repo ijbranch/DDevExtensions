@@ -18,7 +18,7 @@ This version has been extensively re-worked for Delphi 10.2 and up.  Any identif
 
 **Version history, newest first.** The authoritative per-release detail is in `CHANGELOG.md`; this is the narrative summary.
 
-Version 3.26.38 fixes the Dead Code, Code Quality and Code Style analysers (field lists, forward routines, directive-named members, re-raising handlers, negative whitelist entries) and puts the caret on the right column; 3.26.37 fixed the Pascal lexer and preprocessor and DFM Link Guard's collection links.
+Version 3.26.39 fixes External Mod Monitor (settings out of range, folders created later, its tray icon) and IDE Path Compactor (UNC entries, sets rewritten for spacing alone); 3.26.38 fixed the Dead Code, Code Quality and Code Style analysers and put the caret on the right column; 3.26.37 fixed the Pascal lexer and preprocessor and DFM Link Guard's collection links.
 
 Version 3.26.34 makes the Uses Clause Manager, Decirculariser and TODO Aggregator honour their Enabled option and close safely mid-scan, lets the exports-database build be cancelled, lists custom TODO tags in the category filter and opens a tag at its own line, and fixes CSV escaping in two exports.
 

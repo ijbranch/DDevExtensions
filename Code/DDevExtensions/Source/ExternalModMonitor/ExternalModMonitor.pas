@@ -25,7 +25,7 @@ unit ExternalModMonitor;
 interface
 
 uses
-  Winapi.Windows, System.SysUtils, System.Classes, Vcl.ExtCtrls, Winapi.ShellAPI, ToolsAPI,
+  Winapi.Windows, Winapi.Messages, System.SysUtils, System.Classes, Vcl.ExtCtrls, Winapi.ShellAPI, ToolsAPI,
   FrmTreePages, PluginConfig, IDENotifiers, FileWatcher, System.Generics.Collections, System.Generics.Defaults, ModuleData;
 
 type
@@ -34,14 +34,9 @@ type
   public
     /// <summary>Folders this project holds a reference on in the shared folder set.</summary>
     Dirs: TStringList;
-    /// <summary>
-    /// Folders found missing ( or unreachable ) for this project; not checked again on later
-    /// scans, so a disconnected share cannot stall the main thread every few seconds.
-    /// </summary>
-    Rejected: TStringList;
-    /// <summary>Creates the two empty, case-insensitive folder lists.</summary>
+    /// <summary>Creates the empty, case-insensitive folder list ( sorted, for a fast IndexOf ).</summary>
     constructor Create;
-    /// <summary>Frees both folder lists.</summary>
+    /// <summary>Frees the folder list.</summary>
     destructor Destroy; override;
   end;
 
@@ -82,6 +77,11 @@ type
     FNotifyCleanupTimer: TTimer;
     /// <summary>Native shell notify-icon record reused between notifications.</summary>
     FNotifyIconData: TNotifyIconData;
+    /// <summary>
+    /// Hidden window that owns the tray icon: an icon is identified by window and id, so one of our own cannot
+    /// collide with another plug-in's icon on Application.Handle.
+    /// </summary>
+    FNotifyWnd: HWND;
     /// <summary>Set of file names queued for refresh once the debounce timer fires.</summary>
     FPendingReloads: TStringList;
     /// <summary>True while a compile is in progress; suppresses refresh activity.</summary>
@@ -114,6 +114,13 @@ type
     /// time is an external one.
     /// </summary>
     FRecentSaves: TDictionary<string, TIdeSavedFile>;
+    /// <summary>
+    /// Slow-drive folder or root -> the tick before which it is not probed again, shared by every project.  A
+    /// missing folder on a reachable share is listed itself; when the share root does not answer either, the
+    /// root is listed, so a dead share costs two probes per <c>SlowRetryMs</c> however many folders and projects
+    /// use it ( review 2026-12-10, paths L3 and its review ).
+    /// </summary>
+    FSlowRetry: TDictionary<string, UInt64>;
     /// <summary>
     /// Files written from outside straight after the IDE saved them: their reload is forced, because the
     /// IDE's own record of the file time already covers that write and an unforced refresh skips it.  Every
@@ -225,6 +232,15 @@ type
     /// <summary>Removes the tray notification icon when the cleanup timer fires.</summary>
     /// <param name="Sender">The cleanup timer.</param>
     procedure HandleNotifyCleanup( Sender: TObject );
+    /// <summary>Window procedure of <see cref="FNotifyWnd"/>: everything goes to DefWindowProc.</summary>
+    /// <param name="Message">The message.</param>
+    procedure NotifyWndProc( var Message: TMessage );
+    /// <summary>Sets DebounceMs; a value under 50 ( a TTimer with Interval 0 never fires ) becomes the default 200.</summary>
+    /// <param name="Value">The requested debounce window in milliseconds.</param>
+    procedure SetDebounceMs( const Value: Integer );
+    /// <summary>Sets ProjectLoadGraceMs; a negative value becomes 0 ( it would otherwise wrap to a grace without end ).</summary>
+    /// <param name="Value">The requested grace period in milliseconds.</param>
+    procedure SetProjectLoadGraceMs( const Value: Integer );
   protected
     /// <summary>Sets default values for newly created configurations.</summary>
     procedure Init; override;
@@ -242,13 +258,13 @@ type
     /// <summary>Master switch that enables or disables external file monitoring.</summary>
     property Active: Boolean read FActive write FActive;
     /// <summary>Debounce window in milliseconds; multiple changes within this period trigger a single refresh pass.</summary>
-    property DebounceMs: Integer read FDebounceMs write FDebounceMs;
+    property DebounceMs: Integer read FDebounceMs write SetDebounceMs;
     /// <summary>Semicolon-separated list of file extensions to monitor ( e.g. ".pas;.inc;.dfm" ).</summary>
     property MonitoredExtensions: string read FMonitoredExtensions write SetMonitoredExtensions;
     /// <summary>When True a tray balloon is shown listing the refreshed files.</summary>
     property ShowNotifications: Boolean read FShowNotifications write FShowNotifications;
     /// <summary>Grace period in milliseconds after a project is loaded during which file changes are ignored.</summary>
-    property ProjectLoadGraceMs: Integer read FProjectLoadGraceMs write FProjectLoadGraceMs;
+    property ProjectLoadGraceMs: Integer read FProjectLoadGraceMs write SetProjectLoadGraceMs;
   end;
 
 /// <summary>
@@ -284,15 +300,14 @@ begin
   inherited Create;
   Dirs              := TStringList.Create;
   Dirs.CaseSensitive := False;
-  Rejected          := TStringList.Create;
-  Rejected.CaseSensitive := False;
+  Dirs.Sorted       := True;
+  Dirs.Duplicates   := dupIgnore;
 
 end;
 
 destructor TWatchedProject.Destroy;
 begin
 
-  Rejected.Free;
   Dirs.Free;
   inherited Destroy;
 
@@ -317,6 +332,7 @@ begin
     TIStringComparer.Ordinal );
   FWatchedDirs      := TDictionary<string, Integer>.Create( TIStringComparer.Ordinal );
   FRecentSaves      := TDictionary<string, TIdeSavedFile>.Create( TIStringComparer.Ordinal );
+  FSlowRetry        := TDictionary<string, UInt64>.Create( TIStringComparer.Ordinal );
   FForcedReloads    := TDictionary<string, Boolean>.Create( TIStringComparer.Ordinal );
 
   FFileWatcher      := TFileWatcher.Create;
@@ -338,6 +354,8 @@ begin
   FNotifyCleanupTimer.Enabled := False;
   FNotifyCleanupTimer.Interval := 8000;
   FNotifyCleanupTimer.OnTimer := HandleNotifyCleanup;
+
+  FNotifyWnd        := AllocateHWnd( NotifyWndProc );
 
   FIDENotifier      := TIDENotifier.Create;
   FIDENotifier.OnFileNotification := HandleFileNotification;
@@ -366,6 +384,7 @@ begin
   FIDENotifier.Free;
   FModuleNotifier.Free;
   FNotifyCleanupTimer.Free;
+  DeallocateHWnd( FNotifyWnd );
   FDebounceTimer.Free;
   FFileWatcher.Free;
   FPendingReloads.Free;
@@ -373,6 +392,7 @@ begin
   FWatchedProjects.Free;
   FWatchedDirs.Free;
   FRecentSaves.Free;
+  FSlowRetry.Free;
   FForcedReloads.Free;
 
   inherited Destroy;
@@ -498,6 +518,36 @@ begin
 
 end;
 
+const
+  /// <summary>Milliseconds before a missing folder on a slow drive ( or its dead root ) is probed again.</summary>
+  SlowRetryMs       = 5 * 60 * 1000;
+
+/// <summary>
+/// True for a folder where a probe can block for seconds: a UNC path, a mapped network drive, a removable or
+/// optical drive ( no media ), or a drive that does not exist.  A local junction to a share is not recognised.
+/// </summary>
+/// <param name="ADir">An absolute folder name.</param>
+/// <returns>True when the folder is not on a fixed or RAM drive.</returns>
+function IsSlowDir( const ADir: string ): Boolean;
+begin
+  if ADir.StartsWith( '\\' ) then
+    Exit( True );
+  var Drive         := ExtractFileDrive( ADir );
+  if Drive = '' then
+    Exit( False );
+  Result            := not ( GetDriveType( PChar( IncludeTrailingPathDelimiter( Drive ) ) ) in [ DRIVE_FIXED, DRIVE_RAMDISK ] );
+end;
+
+/// <summary>True while ADir is held back from probing by an unexpired entry in ARetry.</summary>
+/// <param name="ARetry">Folder or root -> the tick before which it is not probed.</param>
+/// <param name="ADir">The folder or root.</param>
+/// <returns>True when ADir is listed and its tick has not come.</returns>
+function RetryPending( ARetry: TDictionary<string, UInt64>; const ADir: string ): Boolean;
+begin
+  var RetryTick     : UInt64;
+  Result            := ARetry.TryGetValue( ADir, RetryTick ) and ( GetTickCount64 < RetryTick );
+end;
+
 procedure TExternalModMonitorConfig.StartWatchingProject( const ProjectFileName: string );
 var
   Watched           : TWatchedProject;
@@ -505,17 +555,32 @@ var
 
   procedure AddDir( const ADir: string );
   begin
-    // Each folder is probed at most once per project: a folder already used, or already
-    // found missing, is not touched again ( no repeated DirectoryExists on a dead share ).
-    if ( ADir = '' ) or ( Watched.Dirs.IndexOf( ADir ) >= 0 ) or ( Watched.Rejected.IndexOf( ADir ) >= 0 ) then
+    // A folder already used is not touched again.  A missing local folder is probed every scan ( it costs
+    // nothing ), so one created after the project opened is picked up.  On a slow drive a missing folder,
+    // or its whole root when that does not answer either, waits SlowRetryMs ( FSlowRetry ).
+    if ( ADir = '' ) or ( Watched.Dirs.IndexOf( ADir ) >= 0 ) then
       Exit;
-    if ( FWatchedDirs.ContainsKey( ADir ) ) or DirectoryExists( ADir ) then
+    var Watch       := FWatchedDirs.ContainsKey( ADir );
+    if not Watch then
+    begin
+      var Slow      := IsSlowDir( ADir );
+      var Root      := ExtractFileDrive( ADir );
+      if Slow and ( RetryPending( FSlowRetry, Root ) or RetryPending( FSlowRetry, ADir ) ) then
+        Exit;
+      Watch         := DirectoryExists( ADir );
+      if Watch then
+        FSlowRetry.Remove( ADir )
+      else if Slow then
+        if DirectoryExists( IncludeTrailingPathDelimiter( Root ) ) then
+          FSlowRetry.AddOrSetValue( ADir, GetTickCount64 + SlowRetryMs )
+        else
+          FSlowRetry.AddOrSetValue( Root, GetTickCount64 + SlowRetryMs );
+    end;
+    if Watch then
     begin
       Watched.Dirs.Add( ADir );
       AcquireDir( ADir );
-    end
-    else
-      Watched.Rejected.Add( ADir );
+    end;
   end;
 
 begin
@@ -568,6 +633,9 @@ begin
     FDebounceTimer.Enabled := False;
     FPendingReloads.Clear;
     FForcedReloads.Clear;
+    // Switched off, no save is tracked ( HandleModuleAfterSave ) and the pruning scan timer stops.
+    FRecentSaves.Clear;
+    FSlowRetry.Clear;
     Shell_NotifyIcon( NIM_DELETE, @FNotifyIconData );
   end;
 
@@ -644,6 +712,16 @@ end;
 procedure TExternalModMonitorConfig.HandleProjectScanTimer( Sender: TObject );
 begin
 
+  // A save stamp is matched only within its life; one whose change notification never came is dropped here,
+  // or the list would grow for the whole IDE session.
+  var NowTick       := GetTickCount64;
+  var Expired       : TArray<string> := [ ];
+  for var Pair in FRecentSaves do
+    if NowTick >= Pair.Value.UntilTick then
+      Expired       := Expired + [ Pair.Key ];
+  for var Key in Expired do
+    FRecentSaves.Remove( Key );
+
   if FActive then
   begin
     EnsureModuleData;
@@ -655,7 +733,7 @@ end;
 procedure TExternalModMonitorConfig.HandleModuleAfterSave( Data: TModuleData );
 begin
 
-  if ( not Assigned( Data ) ) or ( not Assigned( Data.Module ) ) then
+  if ( not FActive ) or ( not Assigned( Data ) ) or ( not Assigned( Data.Module ) ) then
     Exit;
 
   // Remember each file's write time as the IDE left it.  The change notification for this
@@ -944,8 +1022,8 @@ begin
 
   ZeroMemory( @FNotifyIconData, SizeOf( FNotifyIconData ) );
   FNotifyIconData.cbSize := SizeOf( TNotifyIconData );
-  FNotifyIconData.Wnd := Application.Handle;
-  FNotifyIconData.uID := 42;
+  FNotifyIconData.Wnd := FNotifyWnd;
+  FNotifyIconData.uID := 1;
   FNotifyIconData.uFlags := NIF_ICON or NIF_INFO;
   FNotifyIconData.hIcon := LoadIcon( 0, IDI_APPLICATION );
   FNotifyIconData.dwInfoFlags := NIIF_INFO;
@@ -957,6 +1035,34 @@ begin
   // Schedule cleanup to remove the tray icon
   FNotifyCleanupTimer.Enabled := False;
   FNotifyCleanupTimer.Enabled := True;
+
+end;
+
+procedure TExternalModMonitorConfig.NotifyWndProc( var Message: TMessage );
+begin
+
+  Message.Result    := DefWindowProc( FNotifyWnd, Message.Msg, Message.WParam, Message.LParam );
+
+end;
+
+procedure TExternalModMonitorConfig.SetDebounceMs( const Value: Integer );
+begin
+
+  // A value read from the XML file bypasses the options page's check.
+  if Value < 50 then
+    FDebounceMs     := 200
+  else
+    FDebounceMs     := Value;
+
+end;
+
+procedure TExternalModMonitorConfig.SetProjectLoadGraceMs( const Value: Integer );
+begin
+
+  if Value < 0 then
+    FProjectLoadGraceMs := 0
+  else
+    FProjectLoadGraceMs := Value;
 
 end;
 
