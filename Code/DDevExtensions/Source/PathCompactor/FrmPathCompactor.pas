@@ -314,6 +314,8 @@ end;
 
 procedure TFormPathCompactor.FormDestroy( Sender: TObject );
 begin
+  if FormPathCompactorInstance = Self then
+    FormPathCompactorInstance := nil; // freed by its owner rather than through Close / CloseInstance
   FreeAndNil( FAnalysis );
   FreeAndNil( FMacros );
   FreeAndNil( FBackupManager );

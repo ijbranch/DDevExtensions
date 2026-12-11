@@ -214,6 +214,8 @@ end;
 
 procedure TFormDecirculariser.FormDestroy( Sender: TObject );
 begin
+  if FormInstance = Self then
+    FormInstance    := nil; // freed by its owner rather than through Close / CloseInstance
   FAnalyser.Free;
   FFiles.Free;
 end;

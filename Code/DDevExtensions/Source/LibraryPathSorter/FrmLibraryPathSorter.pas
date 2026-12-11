@@ -454,6 +454,8 @@ end;
 
 procedure TFormLibraryPathSorter.FormDestroy( Sender: TObject );
 begin
+  if FormLibraryPathSorterInstance = Self then
+    FormLibraryPathSorterInstance := nil; // freed by its owner rather than through Close / CloseInstance
   FreeAndNil( FPathValidityCache );
   FreeAndNil( FMacroTable );
   FreeAndNil( FPlatformCheckboxes );

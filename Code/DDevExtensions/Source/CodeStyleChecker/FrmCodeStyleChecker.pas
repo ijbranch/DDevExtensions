@@ -257,6 +257,8 @@ end;
 procedure TFormCodeStyleChecker.FormDestroy( Sender: TObject );
 begin
 
+  if FormInstance = Self then
+    FormInstance    := nil; // freed by its owner rather than through Close / CloseInstance
   FChecker.Free;
 
 end;

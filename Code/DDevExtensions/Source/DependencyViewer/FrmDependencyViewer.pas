@@ -398,6 +398,8 @@ end;
 procedure TFormDependencyViewer.FormDestroy( Sender: TObject );
 begin
 
+  if FormInstance = Self then
+    FormInstance    := nil; // freed by its owner rather than through Close / CloseInstance
   FUnitsInAnyCycle.Free;
   FHighlightedUnits.Free;
   FLayerConfig.Free;
