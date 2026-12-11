@@ -78,6 +78,12 @@ type
     /// <summary>LF line breaks and a missing final line break are kept as found.</summary>
     [ Test ]
     procedure TestLineBreakStylePreserved;
+    /// <summary>
+    /// Proves the already-sorted test uses the sort's own key ( file name without folder or extension, case ignored ):
+    /// the command asks it before the save-close-reopen confirmation, which a sorted group showed for nothing.
+    /// </summary>
+    [ Test ]
+    procedure TestProjectsInSortedOrder;
   end;
 
 implementation
@@ -479,6 +485,25 @@ begin
   Assert.AreNotEqual( string( #10 ), string( Output[ Length( Output ) ] ), 'A final line break was added' );
   Assert.IsTrue( Pos( '<Projects Include="Alpha', Output ) < Pos( '<Projects Include="Beta', Output ),
     'Not sorted' );
+end;
+
+procedure TTestProjectGroupSorter.TestProjectsInSortedOrder;
+begin
+  // 'a' < 'B' only with case ignored ( 'B' is 66, 'a' is 97 )
+  Assert.IsTrue( ProjectsInSortedOrder( [ 'C:\G\a.dproj', 'C:\G\B.dproj' ] ), 'sorted, case ignored' );
+  Assert.IsFalse( ProjectsInSortedOrder( [ 'C:\G\B.dproj', 'C:\G\a.dproj' ] ), 'reversed' );
+  Assert.IsTrue( ProjectsInSortedOrder( [ 'Z\Alpha.dproj', 'A\Beta.dproj' ] ), 'the folder does not count' );
+  // 'alpha' < 'alpha-x' only without the extension ( '.' is 46, '-' is 45 )
+  Assert.IsTrue( ProjectsInSortedOrder( [ 'Alpha.dproj', 'Alpha-x.dproj' ] ), 'the extension does not count' );
+  Assert.IsTrue( ProjectsInSortedOrder( [ 'Only.dproj' ] ), 'one project' );
+  // Agrees with the sort: what the check calls sorted, the sort leaves alone, and what it calls unsorted, it changes
+  var Sorted        := '<Project>'#13#10'<Projects Include="x\a.dproj"/>'#13#10'<Projects Include="x\Alpha.dproj"/>'#13#10 +
+    '<Projects Include="x\Alpha-x.dproj"/>'#13#10'<Projects Include="x\B.dproj"/>'#13#10'</Project>'#13#10;
+  Assert.IsTrue( ProjectsInSortedOrder( [ 'x\a.dproj', 'x\Alpha.dproj', 'x\Alpha-x.dproj', 'x\B.dproj' ] ), 'check' );
+  Assert.AreEqual( Sorted, SortGroupProjectText( Sorted ), 'the sort changed a group the check calls sorted' );
+  var Unsorted      := '<Project>'#13#10'<Projects Include="x\B.dproj"/>'#13#10'<Projects Include="x\a.dproj"/>'#13#10 +
+    '</Project>'#13#10;
+  Assert.AreNotEqual( Unsorted, SortGroupProjectText( Unsorted ), 'the sort left a group the check calls unsorted' );
 end;
 
 initialization

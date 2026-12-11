@@ -10,7 +10,7 @@ VCL and the IDE so they can be tested outside it.
 | `TestDfmLinkGuardCoreDUnitX.pas` | `DfmLinkGuardCore` - which links to another module a save lost | 12 |
 | `TestDfmLinkCheckDUnitX.pas` | `DfmLinkCheck` ( `Tools\DfmNoiseMeasure` ) - links without a target, and lost links today | 10 |
 | `TestPathCompactorDUnitX.pas` | `PathCompactorCore` - library-path macro compaction, search-path resolution | 38 |
-| `TestProjectGroupSorterDUnitX.pas` | `ProjectGroupSorterCore` - `.groupproj` sorting | 17 |
+| `TestProjectGroupSorterDUnitX.pas` | `ProjectGroupSorterCore` - `.groupproj` sorting, already-sorted check | 18 |
 | `TestLibraryPathBackupsDUnitX.pas` | `LibraryPathBackups` - shared backup history, legacy import, quarantine | 6 |
 | `TestUsesClauseManagerCoreDUnitX.pas` | `UsesClauseManagerCore` - uses-clause placement and entry-by-entry rewrite | 61 |
 | `TestDecirculariserCoreDUnitX.pas` | `DecirculariserCore` - circular reference analysis, start-up code, must-keep units, form links, `RemoveUsesEntry`, `UsesEditBetween` | 58 |
@@ -45,7 +45,7 @@ VCL and the IDE so they can be tested outside it.
 | `TestParallelBuildCoreDUnitX.pas` | `ParallelBuildCore` - `.dproj` resolution, build plan and schedule, command lines, EurekaLog rules, loaded-package names | 45 |
 | `TestParallelBuildRunnerDUnitX.pas` | `ParallelBuildRunner` - real processes, co-ordinator, cancel | 29 |
 | `TestStartParameterClassesDUnitX.pas` | `StartParameterClasses` - `.params` file macros round-trip, resolved values stay current, renames | 9 |
-| | **Total** | **631 on Win64 ( 2026-12-11 )** |
+| | **Total** | **632 on Win64 ( 2026-12-11 )** |
 
 Some of these units are not RTL-only cores (`VirtTreeHandler`, `FrmExcelExport`, `Hooking`, `ImportHooking`, `FileWatcher`):
 the fixtures test them in-process without the IDE.
@@ -193,7 +193,7 @@ This copies 5 production DFM files from `E:\DBiWorkflow Development` to `TestDat
 
 ## Test Results
 
-**✅ All 42 DFM-parser tests passing** (631 tests across the whole suite on Win64, all passing, 2026-12-11):
+**✅ All 42 DFM-parser tests passing** (632 tests across the whole suite on Win64, all passing, 2026-12-11):
 - Synthetic test cases covering all DFM features
 - Real-world production DFM files from DBiWorkflow (5 files, 67 KB total)
 

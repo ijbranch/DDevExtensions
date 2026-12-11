@@ -180,6 +180,17 @@ begin
     Exit;
   end;
 
+  // Before asking: a sorted group was saved, closed and reopened only to learn it had nothing to do
+  var aFiles        : TArray<string>;
+  SetLength( aFiles, ProjCount );
+  for var I := 0 to ProjCount - 1 do
+    aFiles[ I ]     := Group.Projects[ I ].FileName;
+  if ProjectsInSortedOrder( aFiles ) then
+  begin
+    MessageDlg( 'The projects are already in alphabetical order.', mtInformation, [ mbOK ], 0 );
+    Exit;
+  end;
+
   if ( MessageDlg( Format(
         'Sort the %d projects in "%s" alphabetically?'#13#10#13#10 +
         'The project group will be saved, then closed and reopened so the IDE ' +

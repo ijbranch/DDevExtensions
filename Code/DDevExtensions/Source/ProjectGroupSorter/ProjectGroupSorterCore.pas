@@ -70,6 +70,14 @@ function SortGroupProjectText( const AText: string ): string;
 /// <returns>The file name without directory or extension.</returns>
 function LeafName( const AInclude: string ): string;
 
+/// <summary>
+/// True when project files are already in the order <see cref="SortGroupProjectText"/> puts them: by
+/// <see cref="LeafName"/>, case ignored.  Lets the command say so before asking to save, close and reopen the group.
+/// </summary>
+/// <param name="AFileNames">The group's project files, in the group's order ( paths or bare names ).</param>
+/// <returns>True when no two neighbours are out of order ( so also for none or one ).</returns>
+function ProjectsInSortedOrder( const AFileNames: array of string ): Boolean;
+
 implementation
 
 uses
@@ -102,6 +110,22 @@ type
     /// <summary>Index into the entry list of the project that owns the block, or -1.</summary>
     Owner: Integer;
   end;
+
+/// <summary>The one sort key, for both the sort and the already-sorted check: the leaf name, lower case.</summary>
+/// <param name="AInclude">A project file name or <c>Include</c> value.</param>
+/// <returns>The key, compared with <c>CompareStr</c>.</returns>
+function ProjectSortKey( const AInclude: string ): string;
+begin
+  Result            := LowerCase( LeafName( AInclude ) );
+end;
+
+function ProjectsInSortedOrder( const AFileNames: array of string ): Boolean;
+begin
+  for var I := Low( AFileNames ) + 1 to High( AFileNames ) do
+    if CompareStr( ProjectSortKey( AFileNames[ I - 1 ] ), ProjectSortKey( AFileNames[ I ] ) ) > 0 then
+      Exit( False );
+  Result            := True;
+end;
 
 function LeafName( const AInclude: string ): string;
 begin
@@ -386,7 +410,7 @@ begin
       Entries.Sort( TComparer<TProjEntry>.Construct(
           function( const L, R: TProjEntry ): Integer
           begin
-            Result  := CompareStr( LowerCase( L.Name ), LowerCase( R.Name ) );
+            Result  := CompareStr( ProjectSortKey( L.Include ), ProjectSortKey( R.Include ) );
             if ( Result = 0 ) then
               Result := L.Index - R.Index;
           end ) );

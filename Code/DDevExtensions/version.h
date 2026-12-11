@@ -1,2 +1,2 @@
-#define VER_PRODUCTVERSION          3,26,44,0
-#define VER_PRODUCTVERSION_STR      "3.26.44"
+#define VER_PRODUCTVERSION          3,26,45,0
+#define VER_PRODUCTVERSION_STR      "3.26.45"
