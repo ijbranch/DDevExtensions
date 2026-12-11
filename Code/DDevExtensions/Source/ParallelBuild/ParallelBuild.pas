@@ -237,10 +237,11 @@ begin
 
 end;
 
-/// <summary>True when the IDE has a package loaded whose name begins with a project's name.</summary>
+/// <summary>True when the IDE has a package loaded that is this project's build ( <see cref="IsProjectPackageName"/> ).</summary>
 /// <param name="AProjectName">The package project's name.</param>
+/// <param name="ASuffixes">The LIBSUFFIX values its <c>.dproj</c> declares.</param>
 /// <returns>True when building it outside the IDE would fail on the loaded BPL.</returns>
-function IsPackageLoadedInIDE( const AProjectName: string ): Boolean;
+function IsPackageLoadedInIDE( const AProjectName: string; const ASuffixes: TArray<string> ): Boolean;
 var
   intfPackages      : IOTAPackageServices;
 begin
@@ -250,7 +251,8 @@ begin
   if not Supports( BorlandIDEServices, IOTAPackageServices, intfPackages ) then Exit;
 
   for var iI := 0 to intfPackages.PackageCount - 1 do
-    if intfPackages.PackageNames[ iI ].StartsWith( AProjectName, True ) then Exit( True );
+    if IsProjectPackageName( intfPackages.PackageNames[ iI ], AProjectName, ASuffixes ) then
+      Exit( True );
 
 end;
 
@@ -954,8 +956,9 @@ begin
     // Never saved, so there is nothing on disk for MSBuild to build.
     if not FileExists( intfProject.FileName ) then Exit;
     // A package the IDE has loaded cannot be overwritten from outside it.
-    if ( ProjectKindFromDproj( TFile.ReadAllText( intfProject.FileName ) ) = pkPackage ) and
-      IsPackageLoadedInIDE( ChangeFileExt( ExtractFileName( intfProject.FileName ), '' ) ) then
+    var sDproj      := TFile.ReadAllText( intfProject.FileName );
+    if ( ProjectKindFromDproj( sDproj ) = pkPackage ) and
+      IsPackageLoadedInIDE( ChangeFileExt( ExtractFileName( intfProject.FileName ), '' ), DprojLibSuffixes( sDproj ) ) then
       Exit;
   end;
 

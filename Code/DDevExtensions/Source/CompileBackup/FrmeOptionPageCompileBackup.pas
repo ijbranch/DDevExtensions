@@ -257,7 +257,6 @@ end;
 
 procedure TCompileBackupConfig.BackupModifiedFiles;
 const
-  Utf8BOM           : array[ 0..2 ] of Byte = ( $EF, $BB, $BF );
   // Each backup is written beside its target first, so a failed write (disk full,
   // locked file) never truncates the previous good backup.
   sTempSuffix       = '.tmp';
@@ -340,9 +339,21 @@ begin
         try
           if BackupedFiles.Count > 0 then
           begin
-            ModuleDataList[ Module ].Bucket[ Self ].Free;
-            ModuleDataList[ Module ].Bucket[ Self ] := BackupedFiles;
-            BackupedFiles := TStringList.Create;
+            // Merged, not replaced: a backup from an earlier compile of a file not modified this time ( a .dfm.cbk )
+            // dropped out of a replaced list and was never deleted, even with "Delete backup files after close" on
+            var oKnown    := TStrings( ModuleDataList[ Module ].Bucket[ Self ] );
+            if oKnown = nil then
+            begin
+              ModuleDataList[ Module ].Bucket[ Self ] := BackupedFiles;
+              BackupedFiles := TStringList.Create;
+            end
+            else
+            begin
+              for var sFile in BackupedFiles do
+                if oKnown.IndexOf( sFile ) < 0 then
+                  oKnown.Add( sFile );
+              BackupedFiles.Clear;
+            end;
           end;
         except
           on E: Exception do

@@ -1145,9 +1145,10 @@ begin
 
   DropIdx           := lstWorking.ItemAtPos( Point( X, Y ), False );
 
-  // If dropped below the last item, move to end
+  // Below the last row ItemAtPos( ..., False ) already gives Count; -1 means outside the client area, which is
+  // taken as the end too ( Count - 1 there landed the item second-to-last after the Dec below )
   if DropIdx < 0 then
-    DropIdx         := lstWorking.Items.Count - 1;
+    DropIdx         := lstWorking.Items.Count;
 
   // Don't do anything if dropping on same position
   if DropIdx = FDragIndex then
@@ -1530,15 +1531,9 @@ begin
     end;
   end;
 
+  // One confirmation: an OK-only "About to write ... Click OK to proceed" box followed it, with no way to cancel
   if MessageDlg( WarningMsg, mtConfirmation, [ mbYes, mbNo ], 0 ) <> mrYes then
     Exit;
-
-  // Show what we're about to write
-  ShowMessage( Format(
-      'About to write %d paths to registry.' + #13#10 +
-      'String length: %d characters' + #13#10#13#10 +
-      'Click OK to proceed.',
-      [ lstWorking.Items.Count, Length( NewPaths ) ] ) );
 
   if ApplyPaths( NewPaths ) then
     ShowMessage( 'Library paths have been updated.' );

@@ -96,7 +96,7 @@ The 32-bit IDE host (`bin\bds.exe`) is unchanged and remains the primary target 
 - **Extended IDE Settings (DSU) hooks**: Editor tab double-click action, Show project for active file, Structure View search hotkey, Replace Open File At Cursor, Show all frames, Don't break on spawned processes, Confirm Ctrl+F1 while debugging and Disable alpha-sort class completion.
 - **Old Palette**: not offered on the 64-bit IDE, whose palette re-sync hook cannot run there.  (`RegisterPlugins.pas` registers it only for Delphi 10.2 and earlier, so no Delphi 12 or 13 build offers it on either IDE.)
 - **Compile Backup**: its option is disabled, since the IDE notifier that triggers a backup is not registered.
-- **Local Start Parameters**: off on the 64-bit IDE, where the run parameters it strips from the `.dproj` are never restored.  (On the 32-bit IDE they are stored per configuration and platform since 3.24.16, together with the single value older builds use, and the `.dproj` is rewritten atomically.)
+- **Local Start Parameters**: off on the 64-bit IDE, where the run parameters it strips from the `.dproj` are never restored.  (On the 32-bit IDE they are stored per configuration and platform since 3.24.16, together with the single value older builds use, and the `.dproj` is rewritten atomically.  The rewrite keeps the file's previous write time, so the IDE does not offer to reload the project it has just saved; a tool that compares write times, such as a sync or backup program, therefore sees the `.dproj` as unchanged.)
 - **External Mod Monitor** still runs, with two limits its option hint names: newly opened projects are picked up within a few seconds (a periodic re-sync, not the IDE notifier), and files changed during a compile are not held back until it ends.
 
 > **Restored on Win64 in v3.20.9:** the three Form Designer DFM-property cleaners — *Remove Explicit\**, *Remove PixelsPerInch* and *Remove TextHeight* — formerly fell under the `CodeRedirect` restriction above and were greyed out on the 64-bit host. They are *full-replacement* hooks (their replacement `DefineProperties` never calls the original), so they now install through an x64-safe primitive (`InstallFullReplaceHook`, a 14-byte absolute indirect jump) and are fully functional on the 64-bit IDE. The global `CodeRedirect` is unchanged, so the genuine chain-back hooks listed above stay inactive.
@@ -291,7 +291,7 @@ These tools analyze existing code patterns and dependencies. They're most valuab
 #### Features
 
 **Build Stats Tab:**
-- Per-unit compile time in milliseconds
+- Per-unit compile time in milliseconds.  It is measured as the time from the compiler opening one `.pas` file to opening the next, so a unit that makes the compiler open other units is charged with their time as well
 - Lines of Code (LOC) per unit
 - Cyclomatic Complexity per unit
 - Sortable columns

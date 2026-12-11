@@ -85,6 +85,12 @@ type
     /// </summary>
     [ Test ]
     procedure TestResolvedValueFollowsNewValue;
+    /// <summary>
+    /// A macro can be renamed when its value equals its old name.  <c>SetName</c> compared the value with the old
+    /// name instead of the new name with it, so that rename was skipped.
+    /// </summary>
+    [ Test ]
+    procedure TestRenameMacroWhoseValueIsItsName;
   end;
 
 implementation
@@ -292,6 +298,22 @@ begin
 
     Param.Value     := '-x $(DB)';
     Assert.AreEqual( '-x ProdDB', Param.ResolvedValue, False );
+  finally
+    List.Free;
+  end;
+end;
+
+procedure TTestStartParameterClasses.TestRenameMacroWhoseValueIsItsName;
+begin
+  var List          := TStartParamList.Create( nil );
+  try
+    var Macro       := TStartParamMacro( List.Add( TStartParamMacro.Create( List ) ) );
+    Macro.Value     := 'Production';
+    Macro.Name      := 'DB';
+    Assert.AreEqual( 'DB', Macro.Name, False, 'the first name is taken' );
+    Macro.Value     := 'DB';
+    Macro.Name      := 'Database';
+    Assert.AreEqual( 'Database', Macro.Name, False, 'renamed while the value equals the old name' );
   finally
     List.Free;
   end;

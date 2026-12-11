@@ -709,6 +709,7 @@ inherited FormProjectSettingsSetVersioninfo: TFormProjectSettingsSetVersioninfo
           Checked = True
           State = cbChecked
           TabOrder = 3
+          OnClick = cbxZeroClick
         end
         object cbxZeroRelease: TCheckBox
           Left = 24
@@ -719,6 +720,7 @@ inherited FormProjectSettingsSetVersioninfo: TFormProjectSettingsSetVersioninfo
           Checked = True
           State = cbChecked
           TabOrder = 4
+          OnClick = cbxZeroClick
         end
         object cbxZeroRelease2: TCheckBox
           Left = 24
@@ -729,6 +731,7 @@ inherited FormProjectSettingsSetVersioninfo: TFormProjectSettingsSetVersioninfo
           Checked = True
           State = cbChecked
           TabOrder = 8
+          OnClick = cbxZeroClick
         end
         object btnExecuteIncrement: TBitBtn
           Left = 109

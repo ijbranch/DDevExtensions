@@ -161,6 +161,14 @@ type
     /// <summary>Proves the default <c>ecc32</c> path is EurekaLog's package folder for the given IDE.</summary>
     [ Test ]
     procedure TestDefaultEcc32Path;
+    /// <summary>
+    /// Proves a loaded package is a project's only when named exactly as it or with a LIBSUFFIX the project declares
+    /// ( <c>$(Auto)</c> = digits ): a prefix match took project Foo for a loaded FooBar370 and sent the whole group to
+    /// the IDE's serial build, and a digits-only rule missed the estate's <c>.Delphi13</c> and
+    /// <c>240rsdelphiwin6413</c> packages, which would then be built over their loaded BPLs.
+    /// </summary>
+    [ Test ]
+    procedure TestIsProjectPackageName;
   end;
 
 implementation
@@ -916,6 +924,25 @@ begin
     DefaultEcc32Path( 'C:\Program Files (x86)', 'Studio37' ), False );
   Assert.AreEqual( 'D:\PF\Neos Eureka S.r.l\EurekaLog 7\Packages\Studio29\ecc32.exe', DefaultEcc32Path( 'D:\PF\', 'Studio29' ), False );
 
+end;
+
+procedure TTestParallelBuildCore.TestIsProjectPackageName;
+begin
+  var aAuto         := DprojLibSuffixes( '<PropertyGroup><DllSuffix>$(Auto)</DllSuffix></PropertyGroup>' +
+    '<PropertyGroup><DllSuffix>$(Auto)</DllSuffix></PropertyGroup>' );
+  Assert.AreEqual( 1, Length( aAuto ), 'a suffix declared twice is listed once' );
+  Assert.IsTrue( IsProjectPackageName( 'Foo', 'Foo', nil ), 'the same name' );
+  Assert.IsTrue( IsProjectPackageName( 'foo370', 'Foo', aAuto ), '$(Auto): a numeric suffix, case ignored' );
+  Assert.IsFalse( IsProjectPackageName( 'FooBar370', 'Foo', aAuto ), 'another package that only starts with the name' );
+  Assert.IsFalse( IsProjectPackageName( 'foo370', 'Foo', nil ), 'a suffix the project does not declare' );
+  Assert.IsTrue( IsProjectPackageName( 'gdbdesign240rsdelphiwin6413', 'gdbdesign',
+    DprojLibSuffixes( '<DllSuffix>240rsdelphiwin6413</DllSuffix>' ) ), 'a declared non-numeric suffix' );
+  Assert.IsTrue( IsProjectPackageName( 'Spring.Core.Delphi13', 'Spring.Core',
+    DprojLibSuffixes( '<DllSuffix>.Delphi13</DllSuffix>' ) ), 'a declared suffix starting with a dot' );
+  Assert.IsFalse( IsProjectPackageName( 'Spring.Core.Base.Delphi13', 'Spring.Core',
+    DprojLibSuffixes( '<DllSuffix>.Delphi13</DllSuffix>' ) ), 'a longer package name with the same suffix' );
+  Assert.IsFalse( IsProjectPackageName( 'Fo', 'Foo', aAuto ), 'a shorter name' );
+  Assert.IsFalse( IsProjectPackageName( 'Foo', '', aAuto ), 'no project name' );
 end;
 
 initialization

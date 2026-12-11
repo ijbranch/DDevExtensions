@@ -891,7 +891,9 @@ type
 
   procedure TStartParamMacro.SetName( const AValue: string );
   begin
-    if Value <> FName then
+    // The new name, not the macro's value: comparing Value skipped a rename to a name equal to the value and
+    // marked an unchanged name modified
+    if AValue <> FName then
     begin
       FName         := AValue;
       MarkModified;

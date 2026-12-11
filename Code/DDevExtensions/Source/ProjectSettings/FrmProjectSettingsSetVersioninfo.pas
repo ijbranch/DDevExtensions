@@ -259,6 +259,9 @@ type
     /// <summary>Enables/disables Build-related sub-options based on cbxIncBuild.</summary>
     /// <param name="Sender">The Increment Build checkbox.</param>
     procedure cbxIncBuildClick( Sender: TObject );
+    /// <summary>Re-evaluates the increment options when a "set to zero" box changes.</summary>
+    /// <param name="Sender">The check box clicked.</param>
+    procedure cbxZeroClick( Sender: TObject );
     /// <summary>Loads a new icon from disk into FIcon.</summary>
     /// <param name="Sender">The Load Icon button.</param>
     procedure btnLoadMainIconClick( Sender: TObject );
@@ -286,6 +289,8 @@ type
   private
     /// <summary>Working icon resource used by the Main Icon tab.</summary>
     FIcon: TIconResource;
+    /// <summary>True while UpdateIncrementControls runs, whose own changes to Checked click the boxes again.</summary>
+    FUpdatingIncrement: Boolean;
     /// <summary>Populates the projects list, runs the dialog and persists settings on close.</summary>
     /// <param name="Projects">The projects to list (IOTAProject references).</param>
     /// <returns>True if the user closed the dialog with OK.</returns>
@@ -310,6 +315,8 @@ type
     /// <summary>Returns the currently selected project if it has a valid VersionInfo resource.</summary>
     /// <returns>The selected project, or nil when nothing is selected or it has no valid VersionInfo resource.</returns>
     function GetSelectedApplyProject: IOTAProject;
+    /// <summary>Enables the increment options and clears those the "set to zero" choices rule out.</summary>
+    procedure UpdateIncrementControls;
   protected
     /// <summary>Refreshes the Main Icon preview and the icon-images list.</summary>
     procedure UpdateMainIconPreview;
@@ -599,14 +606,12 @@ var
 begin
   if csDestroying in ComponentState then
     Exit;
+  // Deselection keeps what the fields show: they were reset to 1.0.0.0 and empty texts, which Apply to all, pressed
+  // with nothing selected, then wrote to every project
+  if not Selected then
+    Exit;
 
-  Version.Valid     := False;
-  if Selected then
-  begin
-    Version         := GetProjectVersion( IOTAProject( Item.Data ) );
-    {if not Version.Valid then
-      lvwProjects.Selected := nil;}
-  end;
+  Version           := GetProjectVersion( IOTAProject( Item.Data ) );
   if Version.Valid then
   begin
     udMajor.Position := Version.FileVersion.Major;
@@ -938,6 +943,17 @@ begin
       ( cbxIncMajor.Checked or cbxIncMinor.Checked or
       cbxIncRelease.Checked or cbxIncBuild.Checked );
 
+  end;
+  // The increment check boxes are set by UpdateIncrementControls, from their own clicks: done here, every idle
+  // tick changed Checked and ran four click handlers
+end;
+
+procedure TFormProjectSettingsSetVersioninfo.UpdateIncrementControls;
+begin
+  if FUpdatingIncrement then
+    Exit; // setting Checked below clicks the box again
+  FUpdatingIncrement := True;
+  try
     cbxIncMinor.Enabled := not cbxIncMajor.Checked or not cbxZeroMinor.Checked;
     if not cbxIncMinor.Enabled then
       cbxIncMinor.Checked := False;
@@ -946,11 +962,25 @@ begin
     if not cbxIncRelease.Enabled then
       cbxIncRelease.Checked := False;
 
-    cbxIncMajorClick( cbxIncMajor );
-    cbxIncMinorClick( cbxIncMinor );
-    cbxIncReleaseClick( cbxIncRelease );
-    cbxIncBuildClick( cbxIncBuild );
+    cbxZeroMinor.Enabled := cbxIncMajor.Checked;
+    cbxZeroRelease.Enabled := cbxIncMajor.Checked;
+    edtIncMajor.Enabled := cbxIncMajor.Checked;
+    udIncMajor.Enabled := cbxIncMajor.Checked;
+    cbxZeroRelease2.Enabled := cbxIncMinor.Checked;
+    edtIncMinor.Enabled := cbxIncMinor.Checked;
+    udIncMinor.Enabled := cbxIncMinor.Checked;
+    edtIncRelease.Enabled := cbxIncRelease.Checked;
+    udIncRelease.Enabled := cbxIncRelease.Checked;
+    edtIncBuild.Enabled := cbxIncBuild.Checked;
+    udIncBuild.Enabled := cbxIncBuild.Checked;
+  finally
+    FUpdatingIncrement := False;
   end;
+end;
+
+procedure TFormProjectSettingsSetVersioninfo.cbxZeroClick( Sender: TObject );
+begin
+  UpdateIncrementControls;
 end;
 
 procedure TFormProjectSettingsSetVersioninfo.UpdateMainIconPreview;
@@ -1011,6 +1041,7 @@ begin
   dtpStartDay.Date  := Date;
   pgcPages.ActivePageIndex := 0;
   btnClose.Anchors  := [ akTop, akRight ];
+  UpdateIncrementControls;
 {$IF CompilerVersion >= 23.0} // Delphi XE2+
 {$ELSE}
   cbxApplyToAllPlatforms.Visible := False;
@@ -1025,17 +1056,12 @@ end;
 
 procedure TFormProjectSettingsSetVersioninfo.cbxIncMajorClick( Sender: TObject );
 begin
-  cbxZeroMinor.Enabled := cbxIncMajor.Checked;
-  cbxZeroRelease.Enabled := cbxIncMajor.Checked;
-  edtIncMajor.Enabled := cbxIncMajor.Checked;
-  udIncMajor.Enabled := cbxIncMajor.Checked;
+  UpdateIncrementControls;
 end;
 
 procedure TFormProjectSettingsSetVersioninfo.cbxIncMinorClick( Sender: TObject );
 begin
-  cbxZeroRelease2.Enabled := cbxIncMinor.Checked;
-  edtIncMinor.Enabled := cbxIncMinor.Checked;
-  udIncMinor.Enabled := cbxIncMinor.Checked;
+  UpdateIncrementControls;
 end;
 
 procedure TFormProjectSettingsSetVersioninfo.btnExecuteIncrementClick( Sender: TObject );
@@ -1099,14 +1125,12 @@ end;
 
 procedure TFormProjectSettingsSetVersioninfo.cbxIncReleaseClick( Sender: TObject );
 begin
-  edtIncRelease.Enabled := cbxIncRelease.Checked;
-  udIncRelease.Enabled := cbxIncRelease.Checked;
+  UpdateIncrementControls;
 end;
 
 procedure TFormProjectSettingsSetVersioninfo.cbxIncBuildClick( Sender: TObject );
 begin
-  edtIncBuild.Enabled := cbxIncBuild.Checked;
-  udIncBuild.Enabled := cbxIncBuild.Checked;
+  UpdateIncrementControls;
 end;
 
 end.

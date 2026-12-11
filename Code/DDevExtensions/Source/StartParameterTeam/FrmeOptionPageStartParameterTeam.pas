@@ -303,6 +303,8 @@ begin
 
       // Atomic replacement: a failure part-way leaves the original untouched. The
       // write time is kept so the IDE does not offer to reload the file it just saved.
+      // The trade-off, accepted: a tool that compares write times ( a sync, a backup, a make ) sees the
+      // .dproj as unchanged although its run parameters were removed ( Help.md, Local Start Parameters ).
       var WriteTime := TFile.GetLastWriteTimeUtc( Filename );
       TFile.WriteAllBytes( TempName, NewBytes );
       TFile.SetLastWriteTimeUtc( TempName, WriteTime );

@@ -320,6 +320,25 @@ function ParseBuildOutput( const AOutput: string ): TArray<TBuildDiagnostic>;
 /// <returns>True when the build it came from must count as failed.</returns>
 function HasErrors( const ADiagnostics: TArray<TBuildDiagnostic> ): Boolean;
 
+/// <summary>
+/// The LIBSUFFIX values a package project declares ( every <c>DllSuffix</c> element, any configuration ), without
+/// duplicates.  <c>$(Auto)</c> is returned as written.
+/// </summary>
+/// <param name="ADprojText">The text of the package's <c>.dproj</c>.</param>
+/// <returns>The suffixes, in the order they first appear; empty when it declares none.</returns>
+function DprojLibSuffixes( const ADprojText: string ): TArray<string>;
+
+/// <summary>
+/// True when a loaded package's name is this project's build: the project's name exactly, or followed by one of the
+/// LIBSUFFIX values the project declares ( <c>$(Auto)</c> standing for any all-digit suffix, such as 370 ).  Case is
+/// ignored.
+/// </summary>
+/// <param name="APackageName">A loaded package's name, as the IDE's package services give it.</param>
+/// <param name="AProjectName">The package project's name, without folder or extension.</param>
+/// <param name="ASuffixes">The project's declared suffixes ( <see cref="DprojLibSuffixes"/> ).</param>
+/// <returns>True when the package is this project's build.</returns>
+function IsProjectPackageName( const APackageName, AProjectName: string; const ASuffixes: TArray<string> ): Boolean;
+
 /// <summary>True when a program is a DUnitX test runner.</summary>
 /// <param name="ADprText">The text of the project's <c>.dpr</c>.</param>
 /// <returns>True when it uses <c>DUnitX.TestFramework</c>.</returns>
@@ -859,6 +878,41 @@ begin
 
   Result := TRegEx.IsMatch( ADprText, '\bDUnitX\.TestFramework\b', [ roIgnoreCase ] );
 
+end;
+
+function DprojLibSuffixes( const ADprojText: string ): TArray<string>;
+begin
+  Result            := nil;
+  for var oMatch in TRegEx.Matches( ADprojText, '<DllSuffix>([^<]*)</DllSuffix>', [ roIgnoreCase ] ) do
+  begin
+    var sSuffix     := oMatch.Groups[ 1 ].Value.Trim;
+    if ( sSuffix <> '' ) and ( IndexText( sSuffix, Result ) < 0 ) then
+      Result        := Result + [ sSuffix ];
+  end;
+end;
+
+function IsProjectPackageName( const APackageName, AProjectName: string; const ASuffixes: TArray<string> ): Boolean;
+begin
+  // The project's own suffixes: a bare prefix took project Foo for a loaded FooBar370, and a digits-only rule missed
+  // the estate's .Delphi13 and 240rsdelphiwin6413 packages
+  if ( AProjectName = '' ) or not APackageName.StartsWith( AProjectName, True ) then
+    Exit( False );
+  var sRest         := APackageName.Substring( AProjectName.Length );
+  if sRest = '' then
+    Exit( True );
+  for var sSuffix in ASuffixes do
+    if SameText( sSuffix, '$(Auto)' ) then
+    begin
+      var bDigits   := True;
+      for var cChar in sRest do
+        if not CharInSet( cChar, [ '0'..'9' ] ) then
+          bDigits   := False;
+      if bDigits then
+        Exit( True );
+    end
+    else if SameText( sRest, sSuffix ) then
+      Exit( True );
+  Result            := False;
 end;
 
 function ShouldRunEurekaLog( AEnabled: Boolean; const AConfig: string; AKind: TParallelProjectKind;

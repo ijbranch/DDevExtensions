@@ -23,7 +23,7 @@ interface
 uses
   Winapi.Windows, Winapi.Messages, System.SysUtils, System.Classes, Vcl.Graphics, Vcl.Controls, Vcl.Forms,
   Vcl.Dialogs, Vcl.StdCtrls, Vcl.ComCtrls, Vcl.ExtCtrls, Vcl.Menus, System.Math,
-  ToolsAPI, FrmBase, CompileProgress, UnitMetrics, Vcl.Buttons;
+  ToolsAPI, FrmBase, CompileProgress, UnitMetrics, Vcl.Buttons, System.Generics.Collections;
 
 type
   /// <summary>
@@ -172,6 +172,11 @@ type
     FSortAscending: Boolean;
     /// <summary>Current file filter applied to the build-statistics list.</summary>
     FFileFilter: TFileFilter;
+    /// <summary>
+    /// Unit metrics by full path, each with the file's write time when measured.  A filter change or refresh measured
+    /// every unit again ( a file read and parse each, on the main thread ).
+    /// </summary>
+    FMetricsCache: TDictionary<string, TPair<TDateTime, TUnitMetrics>>;
     /// <summary>Cached snapshot of style violations displayed on the Style Issues tab.</summary>
     FStyleViolations: TArray<TStyleViolation>;
     /// <summary>Currently selected sort column index for the style-issues list.</summary>
@@ -193,6 +198,10 @@ type
     /// <summary>Opens the source file referenced by Violation in the IDE editor and centres on the violation line.</summary>
     /// <param name="Violation">Style violation describing the file and location to navigate to.</param>
     procedure OpenStyleFile( const Violation: TStyleViolation );
+    /// <summary>The metrics of FullPath, measured again only when the file changed since the last time.</summary>
+    /// <param name="FullPath">An existing unit file.</param>
+    /// <returns>Its lines of code and complexity.</returns>
+    function GetUnitMetrics( const FullPath: string ): TUnitMetrics;
   public
     /// <summary>Shows the build-statistics dialog ( or refreshes it if already visible ).</summary>
     /// <param name="ABuildStatistics">Build-statistics object whose data will be displayed; ignored when nil.</param>
@@ -235,6 +244,7 @@ destructor TFormBuildStatistics.Destroy;
 begin
   if ( FormInstance = Self ) then
     FormInstance    := nil;
+  FMetricsCache.Free;
   inherited Destroy;
 end;
 
@@ -306,6 +316,24 @@ begin
 
 end;
 
+function TFormBuildStatistics.GetUnitMetrics( const FullPath: string ): TUnitMetrics;
+begin
+  if FMetricsCache = nil then
+    FMetricsCache   := TDictionary<string, TPair<TDateTime, TUnitMetrics>>.Create;
+  var dtWritten     : TDateTime;
+  if not FileAge( FullPath, dtWritten ) then
+    dtWritten       := 0;
+  var oEntry        : TPair<TDateTime, TUnitMetrics>;
+  var sKey          := AnsiLowerCase( FullPath );
+  if FMetricsCache.TryGetValue( sKey, oEntry ) and ( oEntry.Key = dtWritten ) and ( dtWritten <> 0 ) then
+    Exit( oEntry.Value );
+  Result            := CalculateUnitMetrics( FullPath );
+  // Not kept when nothing was read: a file locked for the moment measures as empty, and would show as empty until
+  // it next changed
+  if Result.LinesOfCode > 0 then
+    FMetricsCache.AddOrSetValue( sKey, TPair<TDateTime, TUnitMetrics>.Create( dtWritten, Result ) );
+end;
+
 procedure TFormBuildStatistics.PopulateList;
 var
   Units             : TArray<TBuildUnitInfo>;
@@ -358,7 +386,7 @@ begin
       // Calculate metrics for this unit
       if FileExists( FullPath ) then
       begin
-        Metrics     := CalculateUnitMetrics( FullPath );
+        Metrics     := GetUnitMetrics( FullPath );
         Item.SubItems.Add( IntToStr( Metrics.LinesOfCode ) );
         Item.SubItems.Add( IntToStr( Metrics.CyclomaticComplexity ) );
         TotalLOC    := TotalLOC + Metrics.LinesOfCode;

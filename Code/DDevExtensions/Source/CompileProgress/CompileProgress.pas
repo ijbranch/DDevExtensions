@@ -180,8 +180,6 @@ type
     FIDENotifier: TIDENotifier;
     /// <summary>List of .pas/.dcu file names expected during the current build, used to update the progress bar.</summary>
     FPasFiles: TStrings;
-    /// <summary>Critical section that protects FPasFiles ( retained for legacy use; see implementation ).</summary>
-    FPasFilesLock: TCriticalSection;
     /// <summary>Backing field for ReleaseCompilerUnitCache.</summary>
     FReleaseCompilerUnitCache: Boolean;
     /// <summary>Backing field for ReleaseCompilerUnitCacheHigh.</summary>
@@ -370,7 +368,7 @@ begin
   m                 := ms div 60;
   s                 := ms mod 60;
 
-  Result            := '';
+  // Result keeps the days prefix set above ( it was cleared here, so a build over a day lost its days )
   if h > 0 then
     Result          := Result + IntToStr( h ) + 'h ';
   if ( m > 0 ) or ( h > 0 ) then
@@ -668,15 +666,13 @@ begin
     t               := Now - t;
     if GlobalCompileProgress <> nil then
       GlobalCompileProgress.FPasFiles.Clear;
-  end;
-
-  if FormNativeProgress <> nil then
-  begin
-    FormNativeProgress.ProjectFilesCompiled := FormNativeProgress.MaxFiles;
+    // In the finally: a compile that raised left the progress bar showing
     if FormNativeProgress <> nil then
+    begin
+      FormNativeProgress.ProjectFilesCompiled := FormNativeProgress.MaxFiles;
       FormNativeProgress.ShowProgressBar( False );
-
-    FormNativeProgress.CurrFile := FormNativeProgress.CurrFile + '     Time: ' + TimeStr( t );
+      FormNativeProgress.CurrFile := FormNativeProgress.CurrFile + '     Time: ' + TimeStr( t );
+    end;
   end;
 end;
 
@@ -690,9 +686,6 @@ var
 
 {$IFDEF CPUX86}
 procedure HookedProjectGroupCompileActive;
-  forward;
-{$ELSE}
-function HookedProjectGroupCompileActive( Instance: TObject; CompileMode: TCompileMode; Wait: Boolean ): Boolean;
   forward;
 {$ENDIF}
 
@@ -903,15 +896,6 @@ asm
   jb CompileActiveProject
   jmp CallOrgProjectGroupCompileActive
 end;
-
-{$ELSE}
-function HookedProjectGroupCompileActive( Instance: TObject; CompileMode: TCompileMode; Wait: Boolean ): Boolean;
-begin
-  // Win64: the x86 caller-detection trick (inspecting the return address against
-  // TAppBuilder.Compile via stack/eax) does not translate to x64 reliably, so always
-  // route through the enhanced compile-active-project handler.
-  Result            := CompileActiveProject( Instance, CompileMode, Wait );
-end;
 {$ENDIF}
 
 procedure InitPlugin( Unload: Boolean );
@@ -935,9 +919,12 @@ begin
     if Assigned( OrgStartCompile ) then
       @OrgCallStartCompile := RedirectOrgCall( @OrgStartCompile, @HookedStartCompile );
 
+{$IFDEF CPUX86}
+    // 32-bit only: RedirectOrgCall installs nothing on x64, so the Win64 version of this hook was never reached
     @OrgProjectGroupCompileActive := DbgStrictGetProcAddress( coreideLib, ProjectGroupCompileActiveSymbol );
     if Assigned( OrgProjectGroupCompileActive ) then
       @OrgCallProjectGroupCompileActive := RedirectOrgCall( @OrgProjectGroupCompileActive, @HookedProjectGroupCompileActive );
+{$ENDIF CPUX86}
 
     { Get "TAppBuilder.Compile" method address }
     Ctx             := TRttiContext.Create;
@@ -1026,7 +1013,6 @@ var
 begin
   inherited Create( AppDataDirectory + '\CompileProgress.xml', 'CompileProgress' );
   FPasFiles         := TStringList.Create;
-  FPasFilesLock     := TCriticalSection.Create;
   FBuildStatistics  := TBuildStatistics.Create;
   FormNativeProgress := TNativeProgressForm.Create;
 
@@ -1084,9 +1070,6 @@ begin
   FBuildStatistics.Free; except on E: Exception do LogWin64UnloadStep( 'TCompileProgress.FBuildStatistics.Free', E );
   end;
   try
-  FPasFilesLock.Free; except on E: Exception do LogWin64UnloadStep( 'TCompileProgress.FPasFilesLock.Free', E );
-  end;
-  try
   FPasFiles.Free; except on E: Exception do LogWin64UnloadStep( 'TCompileProgress.FPasFiles.Free', E );
   end;
   try
@@ -1105,7 +1088,6 @@ begin
   // Application: close it before its data goes and before the DLL unloads.
   TFormBuildStatistics.CloseInstance;
   FBuildStatistics.Free;
-  FPasFilesLock.Free;
   FPasFiles.Free;
   inherited Destroy;
 {$ENDIF}
