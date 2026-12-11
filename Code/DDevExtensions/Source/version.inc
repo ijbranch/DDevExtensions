@@ -1,1 +1,1 @@
- VersionNumber = '3.26.45';
+ VersionNumber = '3.27.45';

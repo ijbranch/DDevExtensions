@@ -2383,6 +2383,27 @@ When enabled, the TextHeight property is read from existing DFM files but never 
 
 ---
 
+### Window Size Guides (New in 3.27)
+
+**Purpose:** Draws dotted outlines of standard window sizes ( VGA 640 x 480, SVGA 800 x 600, XGA 1024 x 768 ... ) on the design surface around the form or frame being designed, each captioned with its size, so you can see at a glance whether a window fits a given screen.
+
+**Credit:** The idea is XE Plus Pack's Resolution Selector ( JED Software ), re-implemented; no source from it is included.
+
+**Default:** ON, showing VGA, SVGA, XGA and WXGA.
+
+**Location:** Tools > DDevExtensions > Options... > Form Designer ( "Show window size guides around the designed form", and the list of sizes to show ).
+
+#### How It Works
+
+- `Source/FormDesignerHelpers/DesignerSizeGuides.pas` registers an `IDesignNotification`.  When a designer opens, or its selection or contents change, it places ONE unnamed, disabled `TGraphicControl` on the IDE's design surface, behind the designed window, starting at that window's outer top-left corner.  The control paints each chosen guide's right and bottom edges ( `psDot`, `clGray` ) and a `W x H` caption below its corner.
+- The control belongs to the IDE's design surface, never to the designed form, so it cannot be streamed into a DFM.  It answers every hit test with "not here" ( `CM_HITTEST` ) and is disabled, so it is never the control under the mouse: clicks, rubber-band selection, drops and hints all reach the surface.
+- As in the original, a guide shows where it reaches beyond the designed window; inside the window it is covered by the window itself.  The surface scrolls to show the largest chosen guide.
+- A frame is measured by the IDE's window around it ( class `TWinControlForm` ); a data module gets no guides.
+- The control is freed when its designer closes, when the option is switched off, and when DDevExtensions unloads ( its class lives in the DLL ).  Each control keeps its window's handle and is dropped as soon as that window has gone, since the IDE can report designer activity after a designer has closed.  Switching the guides on while a form is open shows them at the designer's next activity ( a click on the form ).
+- Settings: `FormDesigner.xml`, properties `SizeGuides` and `SizeGuideNames` ( names separated by semicolons, from the list in `DesignerSizeGuides.cSizeGuides` ).
+
+---
+
 ### Replace Open File At Cursor
 
 **Purpose:** Enhances the "Open File At Cursor" feature with better file resolution and namespace support.

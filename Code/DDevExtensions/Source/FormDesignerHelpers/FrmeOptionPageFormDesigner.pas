@@ -11,8 +11,8 @@ unit FrmeOptionPageFormDesigner;
 /// <summary>
 /// Configuration class and options-page frame for the Form Designer plug-in. Persists user
 /// preferences for the various designer hooks (label margin, ExplicitLeft/Top/Width/Height
-/// suppression, PixelsPerInch suppression, TextHeight suppression) and (un)installs the hooks
-/// when settings change.
+/// suppression, PixelsPerInch suppression, TextHeight suppression, window size guides) and
+/// (un)installs the hooks when settings change.
 /// </summary>
 
 {$I ..\DelphiExtension.inc}
@@ -22,7 +22,7 @@ interface
 uses
   Winapi.Windows, Winapi.Messages, System.SysUtils, System.Classes, Vcl.Graphics, Vcl.Controls, Vcl.Forms,
   Vcl.Dialogs, ToolsAPI, FrmTreePages, PluginConfig, Vcl.StdCtrls,
-  ModuleData, FrmeBase, Vcl.ExtCtrls;
+  ModuleData, FrmeBase, Vcl.ExtCtrls, Vcl.CheckLst;
 
 type
   /// <summary>
@@ -41,6 +41,10 @@ type
     FRemovePixelsPerInchProperty: Boolean;
     /// <summary>True to suppress streaming of TCustomForm.TextHeight (Delphi 11+).</summary>
     FRemoveTextHeightProperty: Boolean;
+    /// <summary>True to draw the window size guides on the form designer.</summary>
+    FSizeGuides: Boolean;
+    /// <summary>The names of the window size guides to draw, separated by semicolons.</summary>
+    FSizeGuideNames: string;
     /// <summary>Updates FActive and refreshes the installed hooks.</summary>
     /// <param name="Value">True to enable the form designer helpers.</param>
     procedure SetActive( const Value: Boolean );
@@ -56,6 +60,12 @@ type
     /// <summary>Updates FRemoveTextHeightProperty and refreshes hooks if the feature is active.</summary>
     /// <param name="Value">True to remove the TextHeight property when forms are saved.</param>
     procedure SetRemoveTextHeightProperty( const Value: Boolean );
+    /// <summary>Updates FSizeGuides and refreshes hooks if the feature is active.</summary>
+    /// <param name="Value">True to draw the window size guides.</param>
+    procedure SetSizeGuides( const Value: Boolean );
+    /// <summary>Updates FSizeGuideNames and refreshes hooks if the feature is active.</summary>
+    /// <param name="Value">The names of the guides to draw, separated by semicolons.</param>
+    procedure SetSizeGuideNames( const Value: string );
   protected
     /// <summary>Returns the option-page descriptor that the IDE should display for this plug-in.</summary>
     /// <returns>A new TTreePage owned by the caller.</returns>
@@ -80,6 +90,10 @@ type
     property RemovePixelsPerInchProperty: Boolean read FRemovePixelsPerInchProperty write SetRemovePixelsPerInchProperty;
     /// <summary>Enables suppression of TCustomForm.TextHeight in the DFM (Delphi 11+).</summary>
     property RemoveTextHeightProperty: Boolean read FRemoveTextHeightProperty write SetRemoveTextHeightProperty;
+    /// <summary>Draws dotted outlines of standard window sizes around the designed form or frame.</summary>
+    property SizeGuides: Boolean read FSizeGuides write SetSizeGuides;
+    /// <summary>The names of the window size guides to draw, separated by semicolons ( see DesignerSizeGuides ).</summary>
+    property SizeGuideNames: string read FSizeGuideNames write SetSizeGuideNames;
   end;
 
   /// <summary>
@@ -97,9 +111,16 @@ type
     chkRemovePixelsPerInchProperty: TCheckBox;
     /// <summary>Toggle for the TextHeight removal (Delphi 11+).</summary>
     chkRemoveTextHeightProperty: TCheckBox;
+    /// <summary>Toggle for the window size guides.</summary>
+    chkSizeGuides: TCheckBox;
+    /// <summary>The window size guides offered, each checked when it is drawn.</summary>
+    clbSizeGuides: TCheckListBox;
     /// <summary>Re-evaluates the enabled state of dependent check boxes when Active changes.</summary>
     /// <param name="Sender">The "Active" check box.</param>
     procedure cbxActiveClick( Sender: TObject );
+    /// <summary>Enables the guide list only while the guides are switched on.</summary>
+    /// <param name="Sender">The size guides check box.</param>
+    procedure chkSizeGuidesClick( Sender: TObject );
   private
     /// <summary>Configuration object passed in via SetUserData.</summary>
     FFormDesigner: TFormDesigner;
@@ -133,7 +154,7 @@ procedure InitPlugin( Unload: Boolean );
 implementation
 
 uses
-  Main, LabelMarginHelper,
+  Main, LabelMarginHelper, DesignerSizeGuides,
 {$IFDEF COMPILER110_UP}
   RemovePixelsPerInchProperty,
 {$ENDIF COMPILER110_UP}
@@ -165,6 +186,8 @@ begin
 {$IFNDEF DELPHI28_UP}
   chkRemoveTextHeightProperty.Enabled := False;
 {$ENDIF}
+  for var LGuide in cSizeGuides do
+    clbSizeGuides.Items.Add( SizeGuideCaption( LGuide ) );
   // The three DFM cleaners now install via InstallFullReplaceHook, which uses an
   // x64-safe 14-byte absolute-jump redirect (see Shared\Hooking.pas), so they
   // function on both the 32- and 64-bit IDE and the controls stay enabled.
@@ -187,6 +210,13 @@ begin
 {$ELSE}
   chkRemoveTextHeightProperty.Enabled := False;
 {$ENDIF}
+  chkSizeGuides.Enabled := cbxActive.Checked;
+  chkSizeGuidesClick( chkSizeGuides );
+end;
+
+procedure TFrameOptionPageFormDesigner.chkSizeGuidesClick( Sender: TObject );
+begin
+  clbSizeGuides.Enabled := chkSizeGuides.Enabled and chkSizeGuides.Checked;
 end;
 
 procedure TFrameOptionPageFormDesigner.SetUserData( UserData: TObject );
@@ -208,6 +238,15 @@ begin
   chkRemoveExplicitProperties.Checked := FFormDesigner.RemoveExplicitProperty;
   chkRemovePixelsPerInchProperty.Checked := FFormDesigner.RemovePixelsPerInchProperty;
   chkRemoveTextHeightProperty.Checked := FFormDesigner.RemoveTextHeightProperty;
+  chkSizeGuides.Checked := FFormDesigner.SizeGuides;
+  var LNames := FFormDesigner.SizeGuideNames.Split( [ ';' ] );
+  for var I := 0 to High( cSizeGuides ) do
+  begin
+    clbSizeGuides.Checked[ I ] := False;
+    for var LName in LNames do
+      if SameText( Trim( LName ), cSizeGuides[ I ].Name ) then
+        clbSizeGuides.Checked[ I ] := True;
+  end;
   // cbxActiveClick synchronises every dependent check box's Enabled state.
   cbxActiveClick( cbxActive );
 end;
@@ -221,6 +260,16 @@ begin
   FFormDesigner.RemoveExplicitProperty := chkRemoveExplicitProperties.Checked;
   FFormDesigner.RemovePixelsPerInchProperty := chkRemovePixelsPerInchProperty.Checked;
   FFormDesigner.RemoveTextHeightProperty := chkRemoveTextHeightProperty.Checked;
+  FFormDesigner.SizeGuides := chkSizeGuides.Checked;
+  var LNames := '';
+  for var I := 0 to High( cSizeGuides ) do
+    if clbSizeGuides.Checked[ I ] then
+    begin
+      if LNames <> '' then
+        LNames := LNames + ';';
+      LNames := LNames + cSizeGuides[ I ].Name;
+    end;
+  FFormDesigner.SizeGuideNames := LNames;
 
   FFormDesigner.Active := cbxActive.Checked;
   FFormDesigner.Save;
@@ -254,6 +303,8 @@ begin
   RemoveExplicitProperty := False;
   RemovePixelsPerInchProperty := False;
   RemoveTextHeightProperty := False;
+  SizeGuides        := True;
+  SizeGuideNames    := cDefaultSizeGuideNames;
   Active            := True;
 end;
 
@@ -306,6 +357,26 @@ begin
   end;
 end;
 
+procedure TFormDesigner.SetSizeGuides( const Value: Boolean );
+begin
+  if Value <> FSizeGuides then
+  begin
+    FSizeGuides     := Value;
+    if Active then
+      UpdateHooks;
+  end;
+end;
+
+procedure TFormDesigner.SetSizeGuideNames( const Value: string );
+begin
+  if Value <> FSizeGuideNames then
+  begin
+    FSizeGuideNames := Value;
+    if Active then
+      UpdateHooks;
+  end;
+end;
+
 procedure TFormDesigner.UpdateHooks;
 begin
 {$IFDEF INCLUDE_FORMDESIGNER}
@@ -319,6 +390,7 @@ begin
 {$IFDEF DELPHI28_UP}
   SetRemoveTextHeightPropertyActive( Active and RemoveTextHeightProperty );
 {$ENDIF}
+  SetSizeGuidesActive( Active and SizeGuides, SizeGuideNames );
 {$ENDIF INCLUDE_FORMDESIGNER}
 end;
 

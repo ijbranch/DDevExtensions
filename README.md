@@ -18,6 +18,8 @@ This version has been extensively re-worked for Delphi 10.2 and up.  Any identif
 
 **Version history, newest first.** The authoritative per-release detail is in `CHANGELOG.md`; this is the narrative summary.
 
+Version 3.27.45 adds Window Size Guides: dotted outlines of standard window sizes ( VGA, SVGA, XGA ... ) around the form being designed ( Tools > DDevExtensions > Options... > Form Designer; 1920 x 1080 and 14 other sizes can be ticked there ).
+
 Version 3.26.45 makes Sort Projects in Group say an already-sorted group needs nothing before asking to reload it; 3.26.44 fixed an "Invalid pointer operation" box when the 32-bit IDE closes; 3.26.43 fixed Compile Backup, Compile Progress, Build Statistics, Parallel Build, IDE Path Sorter, Start Parameters and Set Versioninfo; 3.26.42 fixed Component Selector, File Selector, settings saving and project-group sorting; 3.26.41 fixed shared code (hooking, missed bursts of external changes, `$(Platform)` expansion, DFM reading errors); 3.26.40 fixed the Dependency Viewer (include files, cycle depths, CSV exports), the Excel export and File Cleaner; 3.26.39 fixed External Mod Monitor (settings out of range, folders created later, its tray icon) and IDE Path Compactor; 3.26.38 fixed the Dead Code, Code Quality and Code Style analysers and put the caret on the right column; 3.26.37 fixed the Pascal lexer and preprocessor and DFM Link Guard's collection links.
 
 Version 3.26.34 makes the Uses Clause Manager, Decirculariser and TODO Aggregator honour their Enabled option and close safely mid-scan, lets the exports-database build be cancelled, lists custom TODO tags in the category filter and opens a tag at its own line, and fixes CSV escaping in two exports.
@@ -294,6 +296,7 @@ projects is included; the credit is for the idea.
 |---|---|---|---|
 | Method Separators | [Tulip Method Separators](https://github.com/SamerAssil/Tulip_Method_Separators) | Samer Assil | MIT |
 | External Mod Monitor | [VSoft.ExternalModDetector](https://github.com/VSoftTechnologies/VSoft.ExternalModDetector) | VSoft Technologies | Apache 2.0 |
+| Window Size Guides ( Form Designer ) | XE Plus Pack's Resolution Selector | JED Software ( Jeremy North ) | Proprietary ( idea only ) |
 | DFM parser's value scanner ( `gllDelphiDFMParser` ), `Tools/DfmNoiseMeasure` | [delphi-dfm-noise-filter](https://github.com/cesarliws/delphi-dfm-noise-filter) | Cesar Romero | MIT |
 
 

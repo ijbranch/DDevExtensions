@@ -1,9 +1,9 @@
 inherited FrameOptionPageFormDesigner: TFrameOptionPageFormDesigner
   Width = 372
-  Height = 200
+  Height = 380
   inherited pnlClient: TPanel
     Width = 372
-    Height = 151
+    Height = 331
     object cbxActive: TCheckBox
       Left = 8
       Top = 8
@@ -44,6 +44,23 @@ inherited FrameOptionPageFormDesigner: TFrameOptionPageFormDesigner
       Height = 17
       Caption = 'Do not store the TextHeight property into the DFM'
       TabOrder = 4
+    end
+    object chkSizeGuides: TCheckBox
+      Left = 24
+      Top = 123
+      Width = 340
+      Height = 17
+      Caption = 'Show window size guides around the designed form'
+      TabOrder = 5
+      OnClick = chkSizeGuidesClick
+    end
+    object clbSizeGuides: TCheckListBox
+      Left = 40
+      Top = 146
+      Width = 220
+      Height = 177
+      ItemHeight = 15
+      TabOrder = 6
     end
   end
   inherited pnlDescription: TPanel
