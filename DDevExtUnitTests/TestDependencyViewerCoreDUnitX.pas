@@ -76,6 +76,19 @@ type
     /// file never defined survives the dialog.</summary>
     [ Test ]
     procedure TestAllTickedRowAndUnknownLayerRule;
+    /// <summary>
+    /// Proves every member of a cycle has the same depth, one more than the deepest unit the cycle uses outside
+    /// itself, and a unit using the cycle is one deeper again; the depth of a member once depended on which member
+    /// the walk met first ( review 2026-12-10, paths L13 ).
+    /// </summary>
+    [ Test ]
+    procedure TestCycleMembersShareOneDepth;
+    /// <summary>
+    /// Proves a second file with the same unit name adds no dependencies: the first one scanned is the unit, so
+    /// the tree and the DOT export do not list each dependency twice ( review 2026-12-10, paths L14 ).
+    /// </summary>
+    [ Test ]
+    procedure TestSameUnitNameIsParsedOnce;
   end;
 
 implementation
@@ -269,6 +282,30 @@ begin
     Lines.Free;
     Config.Free;
   end;
+end;
+
+procedure TTestDependencyViewerCore.TestCycleMembersShareOneDepth;
+begin
+  FScanner.ScanSource( 'P', '', 'unit P; interface uses Q; implementation end.' );
+  FScanner.ScanSource( 'Q', '', 'unit Q; interface uses R; implementation uses P; end.' );
+  FScanner.ScanSource( 'R', '', 'unit R; interface implementation end.' );
+  FScanner.ScanSource( 'S', '', 'unit S; interface uses P; implementation end.' );
+  FScanner.ScanSource( 'T', '', 'unit T; interface uses Q; implementation end.' );
+  FScanner.Analyse;
+  Assert.AreEqual( 0, FScanner.GetUnitDepth( 'R' ), 'R uses no project unit' );
+  Assert.AreEqual( 1, FScanner.GetUnitDepth( 'P' ), 'P is in the cycle above R' );
+  Assert.AreEqual( 1, FScanner.GetUnitDepth( 'Q' ), 'Q is in the same cycle as P' );
+  Assert.AreEqual( 2, FScanner.GetUnitDepth( 'S' ), 'S uses the cycle through P' );
+  Assert.AreEqual( 2, FScanner.GetUnitDepth( 'T' ), 'T uses the cycle through Q' );
+end;
+
+procedure TTestDependencyViewerCore.TestSameUnitNameIsParsedOnce;
+begin
+  FScanner.ScanSource( 'A', 'C:\One\A.pas', 'unit A; interface uses B; implementation end.' );
+  FScanner.ScanSource( 'A', 'C:\Two\A.pas', 'unit A; interface uses B; implementation end.' );
+  FScanner.ScanSource( 'B', '', 'unit B; interface implementation end.' );
+  FScanner.Analyse;
+  Assert.AreEqual( 1, FScanner.GetUnitInfo( 'A' ).Dependencies.Count, 'the second copy of A added its uses again' );
 end;
 
 initialization

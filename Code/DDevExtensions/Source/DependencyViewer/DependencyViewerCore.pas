@@ -261,14 +261,13 @@ type
     function ReadSourceText( const AFileName: string; out AContent: string ): Boolean;
     /// <summary>Builds the reverse-dependency map after scanning is complete.</summary>
     procedure BuildReverseDependencies;
-    /// <summary>Computes the depth of every unit in the graph.</summary>
+    /// <summary>
+    /// Computes the depth of every unit: 0 for a unit with no project dependency, otherwise one more than its
+    /// deepest dependency.  Each strongly-connected group counts as one node, so every member of a cycle has the
+    /// same depth, one more than the deepest unit the group uses outside itself ( review 2026-12-10, paths L13:
+    /// it once depended on which member the walk met first ).  Needs <see cref="DetectCircularReferences"/> first.
+    /// </summary>
     procedure CalculateDepths;
-    /// <summary>Recursively computes the depth of a single unit, guarding against cycles.</summary>
-    /// <param name="UnitName">The unit whose depth is wanted.</param>
-    /// <param name="Calculating">Units whose depth is being worked out on the current walk; meeting one again means a cycle, which counts as depth 0.</param>
-    /// <returns>The length of the longest chain of project units below the unit; 0 for a unit outside the project or one met again on a cycle.</returns>
-    function CalculateUnitDepth( const UnitName: string;
-      var Calculating: TDictionary<string, Boolean> ): Integer;
     /// <summary>Returns True when the supplied conditional define is active for this project.</summary>
     /// <param name="DefineName">The conditional symbol.</param>
     /// <returns>True when the symbol is defined for the unit being parsed ( or for the project, outside a parse ).</returns>
@@ -393,7 +392,6 @@ begin
   FUnits            := TObjectDictionary<string, TUnitInfo>.Create( [ doOwnsValues ] );
   FSearchPaths      := TStringList.Create;
   FSearchPaths.CaseSensitive := False;
-  FSearchPaths.Duplicates := dupIgnore;
   FCircularRefs     := TList<TCircularReference>.Create;
   FReverseDeps      := TObjectDictionary<string, TStringList>.Create( [ doOwnsValues ] );
   FDepthMap         := TDictionary<string, Integer>.Create;
@@ -437,7 +435,8 @@ begin
 
   ExpandedPath      := ExcludeTrailingPathDelimiter( Path );
 
-  if ( ExpandedPath <> '' ) and DirectoryExists( ExpandedPath ) then
+  // The list keeps search order, so it is not sorted ( and Duplicates would do nothing ): test for a repeat.
+  if ( ExpandedPath <> '' ) and ( FSearchPaths.IndexOf( ExpandedPath ) < 0 ) and DirectoryExists( ExpandedPath ) then
     FSearchPaths.Add( ExpandedPath );
 
 end;
@@ -1039,7 +1038,9 @@ begin
     FUnits.Add( LowerCase( AUnitName ), UnitInfo );
   end;
 
-  if ( AContent <> '' ) then
+  // A second file with the same unit name ( a copy elsewhere in the group ) adds nothing: the first one scanned
+  // is the unit, or its dependencies would be listed twice ( review 2026-12-10, paths L14 ).
+  if ( AContent <> '' ) and not UnitInfo.Parsed then
   begin
     ParseUsesClause( AContent, UnitInfo );
     UnitInfo.Parsed := True;
@@ -1246,77 +1247,64 @@ end;
 
 procedure TDependencyScanner.CalculateDepths;
 var
-  Calculating       : TDictionary<string, Boolean>;
-  Pair              : TPair<string, TUnitInfo>;
+  GroupOf           : TDictionary<string, Integer>;
+  MembersByKey      : TDictionary<string, TArray<string>>;
+  KeyDepth          : TDictionary<string, Integer>;
+
+  function KeyOf( const ALowerName: string ): string;
+  begin
+    var Group       : Integer;
+    if GroupOf.TryGetValue( ALowerName, Group ) then
+      Result        := '#' + IntToStr( Group )
+    else
+      Result        := ALowerName;
+  end;
+
+  // Groups collapse the graph to one without cycles, so the recursion ends.
+  function DepthOf( const AKey: string ): Integer;
+  begin
+    if KeyDepth.TryGetValue( AKey, Result ) then
+      Exit;
+    Result          := 0;
+    for var sMember in MembersByKey[ AKey ] do
+      for var Dep in FUnits[ sMember ].Dependencies do
+      begin
+        var sDep    := LowerCase( Dep.UnitName );
+        if not FUnits.ContainsKey( sDep ) then
+          Continue;
+        var sDepKey := KeyOf( sDep );
+        if ( sDepKey <> AKey ) and ( DepthOf( sDepKey ) + 1 > Result ) then
+          Result    := DepthOf( sDepKey ) + 1;
+      end;
+    KeyDepth.Add( AKey, Result );
+  end;
+
 begin
 
   FDepthMap.Clear;
-  Calculating       := TDictionary<string, Boolean>.Create;
-
+  GroupOf           := TDictionary<string, Integer>.Create;
+  MembersByKey      := TDictionary<string, TArray<string>>.Create;
+  KeyDepth          := TDictionary<string, Integer>.Create;
   try
+    for var I := 0 to FCircularRefs.Count - 1 do
+      for var sMember in FCircularRefs[ I ].Members do
+        GroupOf.AddOrSetValue( LowerCase( sMember ), I );
 
-    for Pair in FUnits do
-      CalculateUnitDepth( Pair.Key, Calculating );
-  finally
-    Calculating.Free;
-  end;
-
-end;
-
-function TDependencyScanner.CalculateUnitDepth( const UnitName: string;
-  var Calculating: TDictionary<string, Boolean> ): Integer;
-var
-  UnitInfo          : TUnitInfo;
-  Dep               : TUnitDependency;
-  DepDepth          : Integer;
-  LowerName, LowerDepName: string;
-  IsCalculating     : Boolean;
-begin
-
-  LowerName         := LowerCase( UnitName );
-
-  // Return cached depth if already calculated
-  if FDepthMap.TryGetValue( LowerName, Result ) then
-    Exit;
-
-  // Check for circular dependency (being calculated)
-  if Calculating.TryGetValue( LowerName, IsCalculating ) and IsCalculating then
-  begin
-    Result          := 0;
-    Exit;
-  end;
-
-  // If unit not in project, depth is 0 (external dependency)
-  if not FUnits.TryGetValue( LowerName, UnitInfo ) then
-  begin
-    Result          := 0;
-    FDepthMap.Add( LowerName, Result );
-    Exit;
-  end;
-
-  // Mark as being calculated
-  Calculating.AddOrSetValue( LowerName, True );
-
-  try
-    Result          := 0;
-
-    // Depth is 1 + max depth of dependencies (only project units count)
-    for Dep in UnitInfo.Dependencies do
+    for var sName in FUnits.Keys do
     begin
-      LowerDepName := LowerCase( Dep.UnitName );
-
-      if FUnits.ContainsKey( LowerDepName ) then
-      begin
-        DepDepth    := CalculateUnitDepth( Dep.UnitName, Calculating );
-
-        if DepDepth + 1 > Result then
-          Result    := DepDepth + 1;
-      end;
+      var sKey      := KeyOf( sName );
+      var aMembers  : TArray<string>;
+      if not MembersByKey.TryGetValue( sKey, aMembers ) then
+        aMembers    := nil;
+      MembersByKey.AddOrSetValue( sKey, aMembers + [ sName ] );
     end;
 
-    FDepthMap.AddOrSetValue( LowerName, Result );
+    for var sName in FUnits.Keys do
+      FDepthMap.AddOrSetValue( sName, DepthOf( KeyOf( sName ) ) );
   finally
-    Calculating.AddOrSetValue( LowerName, False );
+    KeyDepth.Free;
+    MembersByKey.Free;
+    GroupOf.Free;
   end;
 
 end;

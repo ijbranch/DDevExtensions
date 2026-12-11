@@ -308,6 +308,9 @@ begin
   btnCancelScan.Visible := ABusy;
   btnScanProject.Visible := not ABusy;
   btnExportGraph.Enabled := not ABusy;
+  // A scan or a render pumps messages: an export then would write cleared or partial results.
+  btnExportCircular.Enabled := not ABusy;
+  btnExportViolations.Enabled := not ABusy;
   btnCheckLayers.Enabled := not ABusy;
   btnLayers.Enabled := not ABusy;
   if ABusy then
@@ -355,7 +358,25 @@ begin
 
   FScanner          := TDependencyScanner.Create;
   FLayerConfig      := TLayerConfig.Create( AppDataDirectory + '\LayerConfig.txt' );
-  FLayerConfig.LoadFromFile;
+  // An unreadable layer file must not stop the viewer from opening: it starts with the default layers.
+  try
+    FLayerConfig.LoadFromFile;
+  except
+    on E: EStreamError do
+    begin
+      FLayerConfig.LoadDefaults;
+      MessageDlg( 'The layer configuration could not be read; the default layers are used.  Pressing OK in the Layers ' +
+        'dialog replaces the file with them.'#13#10 + E.Message,
+        mtWarning, [ mbOK ], 0 );
+    end;
+    on E: EEncodingError do
+    begin
+      FLayerConfig.LoadDefaults;
+      MessageDlg( 'The layer configuration could not be read; the default layers are used.  Pressing OK in the Layers ' +
+        'dialog replaces the file with them.'#13#10 + E.Message,
+        mtWarning, [ mbOK ], 0 );
+    end;
+  end;
   FViewMode         := vmUses;
   FShowDepth        := True;
   FHighlightedUnits := TStringList.Create;
@@ -845,30 +866,7 @@ begin
 end;
 
 procedure TFormDependencyViewer.ClearHighlights;
-var
-  Node              : TTreeNode;
-  Text              : string;
 begin
-
-  // Remove visual markers from node text
-  for Node in TreeView.Items do
-  begin
-    if Node.Level = 0 then
-    begin
-      Text          := Node.Text;
-
-      if Pos( '>>> ', Text ) = 1 then
-      begin
-        // Remove '>>> ' prefix and ' <<<' suffix
-        Delete( Text, 1, 4 );
-
-        if Copy( Text, Length( Text ) - 3, 4 ) = ' <<<' then
-          Delete( Text, Length( Text ) - 3, 4 );
-
-        Node.Text   := Text;
-      end;
-    end;
-  end;
 
   FHighlightedUnits.Clear;
   TreeView.Invalidate;
@@ -1039,10 +1037,9 @@ begin
         MaxSteps    := Length( CircRef.Steps );
     end;
 
-    // Build header row. UnitCount is the number of distinct units in the cycle
-    // (Steps closes back on the first unit, so distinct units = Length - 1),
-    // matching the count reported by the TXT export and avoiding two exports
-    // disagreeing on the same data.
+    // Build header row.  GroupUnitCount is the number of units in the strongly-connected group ( Members ).
+    // Step 1 has no UsesType: it starts the chain, and each later step's UsesType names the clause by which
+    // the step before reaches it.
     Line            := 'Index,GroupUnitCount';
 
     for I := 1 to MaxSteps do
@@ -1061,7 +1058,9 @@ begin
       for I := 0 to High( CircRef.Steps ) do
       begin
 
-        if CircRef.Steps[ I ].IsInterface then
+        if I = 0 then
+          UsesType  := ''
+        else if CircRef.Steps[ I ].IsInterface then
           UsesType  := 'interface'
         else
           UsesType  := 'implementation';
@@ -1466,6 +1465,7 @@ end;
 
 procedure TFormDependencyViewer.ExportToDOT( const FileName: string );
 var
+  HasExternal       : Boolean;
   SL                : TStringList;
   Units             : TArray<TUnitInfo>;
   UnitInfo          : TUnitInfo;
@@ -1497,6 +1497,7 @@ begin
       SL.Add( '  edge [fontname="Segoe UI", fontsize=8];' );
       SL.Add( '' );
 
+      HasExternal   := False;
       Units         := FScanner.GetAllUnits;
 
       // Emit nodes. IDs are quoted: unquoted, a unit named Graph, Node, Edge or Strict is a DOT
@@ -1505,11 +1506,14 @@ begin
       begin
         NodeName := DotId( UnitInfo.UnitName );
 
-        // Project units (have a source file) = light green; external/RTL = light blue
+        // Project units (have a source file) = light green; a unit read without a file = light blue
         if UnitInfo.FileName <> '' then
           FillColour := 'lightgreen'
         else
+        begin
           FillColour := 'lightblue';
+          HasExternal := True;
+        end;
 
         if CycleUnits.IndexOf( UnitInfo.UnitName ) >= 0 then
           SL.Add( Format( '  %s [label=%s, fillcolor=%s, color=red, penwidth=2];',
@@ -1560,12 +1564,14 @@ begin
       SL.Add( '    fontname="Segoe UI";' );
       SL.Add( '    fontsize=10;' );
       SL.Add( '    leg_proj [label="Project Unit", fillcolor=lightgreen, shape=box, style=filled];' );
-      SL.Add( '    leg_ext [label="External/RTL Unit", fillcolor=lightblue, shape=box, style=filled];' );
+      // Only project files are scanned, so a light-blue node is rare: it is in the legend only when drawn.
+      if HasExternal then
+        SL.Add( '    leg_ext [label="Unit without a file", fillcolor=lightblue, shape=box, style=filled];' );
       SL.Add( '    leg_cycle [label="In Circular Ref", fillcolor=lightgreen, color=red, penwidth=2, shape=box, style=filled];' );
       SL.Add( '    leg_iface [label="", shape=point, width=0];' );
       SL.Add( '    leg_impl [label="", shape=point, width=0];' );
       SL.Add( '    leg_proj -> leg_iface [label="interface uses", style=solid, color=blue];' );
-      SL.Add( '    leg_ext -> leg_impl [label="implementation uses", style=dashed, color=forestgreen];' );
+      SL.Add( '    leg_proj -> leg_impl [label="implementation uses", style=dashed, color=forestgreen];' );
       SL.Add( '  }' );
       SL.Add( '}' );
 
@@ -1579,6 +1585,19 @@ begin
     SL.Free;
   end;
 
+end;
+
+/// <summary>
+/// A CSV field's text: embedded quotes doubled, and a leading <c>=</c>, <c>+</c>, <c>-</c> or <c>@</c> neutralised with
+/// an apostrophe, so a spreadsheet does not read a layer name such as <c>+Core</c> as a formula.
+/// </summary>
+/// <param name="AValue">The field's text.</param>
+/// <returns>The text to put between the field's quotes.</returns>
+function CsvText( const AValue: string ): string;
+begin
+  Result            := StringReplace( AValue, '"', '""', [ rfReplaceAll ] );
+  if ( Result <> '' ) and CharInSet( Result[ 1 ], [ '=', '+', '-', '@' ] ) then
+    Result          := #39 + Result;
 end;
 
 procedure TFormDependencyViewer.ExportViolationsToCSV( const FileName: string );
@@ -1602,8 +1621,8 @@ begin
         UsesType    := 'implementation';
 
       SL.Add( Format( '"%s","%s","%s","%s","%s"',
-          [ Violation.SourceUnit, Violation.SourceLayer,
-            Violation.TargetUnit, Violation.TargetLayer, UsesType ] ) );
+          [ CsvText( Violation.SourceUnit ), CsvText( Violation.SourceLayer ),
+            CsvText( Violation.TargetUnit ), CsvText( Violation.TargetLayer ), UsesType ] ) );
     end;
 
     SL.SaveToFile( FileName, TEncoding.UTF8 );

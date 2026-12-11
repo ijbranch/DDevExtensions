@@ -27,7 +27,7 @@ VCL and the IDE so they can be tested outside it.
 | `TestUnusedUnitCoreDUnitX.pas` | `UnusedUnitCore` - Unused Unit Detector analysis, form words | 17 |
 | `TestEmptyEventHandlerCoreDUnitX.pas` | `EmptyEventHandlerCore` - Empty Event Handler Detector analysis | 4 |
 | `TestUnitMetricsDUnitX.pas` | `UnitMetrics` - LOC and cyclomatic complexity | 4 |
-| `TestExcelExportDUnitX.pas` | `FrmExcelExport.ExcelCellText` - formula escaping | 12 |
+| `TestExcelExportDUnitX.pas` | `FrmExcelExport.ExcelCellText` / `ExcelSheetName` - formula escaping, sheet names, text columns | 14 |
 | `TestVirtTreeHandlerDUnitX.pas` | `VirtTreeHandler` - Win64 property-accessor decoding | 5 (4 on Win32) |
 | `TestInterceptDispatchDUnitX.pas` | `InterceptDispatch` - CompileInterceptor registry and dispatch | 14 |
 | `TestPluginConfigCoreDUnitX.pas` | `PluginConfigCore` - settings load retry, damaged-file classification, temporary names, the per-node merge of the settings file shared by both IDEs and which nodes really changed | 24 |
@@ -39,12 +39,12 @@ VCL and the IDE so they can be tested outside it.
 | `TestHookingDUnitX.pas` | `Hooking` - prologue lengths, `CodeRestore`, full-replace hooks, patch bytes | 6 |
 | `TestTodoAggregatorCoreDUnitX.pas` | `TodoAggregatorCore` - TODO/FIXME tag recognition | 9 |
 | `TestDfmPasConsistencyCoreDUnitX.pas` | `DfmPasConsistencyCore` - DFM/PAS comparison | 12 |
-| `TestDependencyViewerCoreDUnitX.pas` | `DependencyViewerCore` - conditionals, cycles, layer rules | 13 |
+| `TestDependencyViewerCoreDUnitX.pas` | `DependencyViewerCore` - conditionals, cycles, depths, layer rules | 15 |
 | `TestImportHookingDUnitX.pas` | `ImportHooking` - import redirection and restoration | 3 |
 | `TestParallelBuildCoreDUnitX.pas` | `ParallelBuildCore` - `.dproj` resolution, build plan and schedule, command lines, EurekaLog rules | 44 |
 | `TestParallelBuildRunnerDUnitX.pas` | `ParallelBuildRunner` - real processes, co-ordinator, cancel | 29 |
 | `TestStartParameterClassesDUnitX.pas` | `StartParameterClasses` - `.params` file macros round-trip, resolved values stay current | 8 |
-| | **Total** | **613 on Win64 ( 2026-12-11 )** |
+| | **Total** | **617 on Win64 ( 2026-12-11 )** |
 
 Some of these units are not RTL-only cores (`VirtTreeHandler`, `FrmExcelExport`, `Hooking`, `ImportHooking`, `FileWatcher`):
 the fixtures test them in-process without the IDE.
@@ -192,7 +192,7 @@ This copies 5 production DFM files from `E:\DBiWorkflow Development` to `TestDat
 
 ## Test Results
 
-**✅ All 42 DFM-parser tests passing** (613 tests across the whole suite on Win64, all passing, 2026-12-11):
+**✅ All 42 DFM-parser tests passing** (617 tests across the whole suite on Win64, all passing, 2026-12-11):
 - Synthetic test cases covering all DFM features
 - Real-world production DFM files from DBiWorkflow (5 files, 67 KB total)
 

@@ -22,7 +22,7 @@ interface
 
 uses
   System.Variants, Winapi.Windows, Winapi.Messages, System.SysUtils, System.Classes, Vcl.Graphics, Vcl.Controls, Vcl.Forms,
-  Vcl.Dialogs, Vcl.ComCtrls, Vcl.StdCtrls, System.Win.ComObj;
+  Vcl.Dialogs, Vcl.ComCtrls, Vcl.StdCtrls, System.Win.ComObj, System.Math, System.RegularExpressions;
 
 const
   /// <summary>Posted to the progress form once it is shown, to start the export outside any paint handler.</summary>
@@ -47,8 +47,6 @@ type
     FName: string;
     /// <summary>List view to export.</summary>
     FListView: TListView;
-    /// <summary>Optional output filename; empty leaves the workbook open in Excel.</summary>
-    FFilename: string;
     /// <summary>True once the start message has been posted, so a second show does not export twice.</summary>
     FExportPosted: Boolean;
     /// <summary>Runs the export, then closes the dialog.</summary>
@@ -64,9 +62,7 @@ type
     /// <summary>Shows the progress form and exports a list view to Excel.</summary>
     /// <param name="AName">Sheet name to use in the new workbook.</param>
     /// <param name="AListView">List view whose contents should be exported.</param>
-    /// <param name="AFilename">Optional output file; when empty the workbook is shown in Excel instead of saved.</param>
-    class procedure ExportListView( const AName: string; AListView: TListView;
-      const AFilename: string = '' );
+    class procedure ExportListView( const AName: string; AListView: TListView );
   end;
 
 /// <summary>
@@ -80,15 +76,31 @@ type
 function ExcelCellText( const AText: string ): string;
 
 /// <summary>
+/// A name Excel accepts for a worksheet: <c>[ ] : * ? / \</c> become <c>_</c>, apostrophes at either end are
+/// removed, the result is cut to 31 characters, and an empty name becomes <c>Sheet1</c>.  Excel raises on any
+/// other name, after the data is already in.
+/// </summary>
+/// <param name="AName">The requested sheet name.</param>
+/// <returns>A valid sheet name.</returns>
+function ExcelSheetName( const AName: string ): string;
+
+/// <summary>
+/// True when a column must be formatted as text before its values go in: some non-empty value is not a plain
+/// decimal number.  Excel would otherwise turn "1/2" into a date, "1E5" into
+/// 100000 and "00123" into 123; a column of numbers only stays numeric, so it still sorts and sums.
+/// </summary>
+/// <param name="AValues">The column's data values, header excluded.</param>
+/// <returns>True when the column holds text.</returns>
+function ExcelColumnNeedsText( const AValues: TArray<string> ): Boolean;
+
+/// <summary>
 /// Exports the rows and columns of a list view to a fresh Excel workbook via OLE.  All cells
 /// are transferred in one variant-array assignment, not one OLE call per cell.
 /// </summary>
 /// <param name="Name">Sheet name to assign to the new sheet.</param>
 /// <param name="ListView">List view to export.</param>
-/// <param name="Filename">Optional output file; empty makes Excel visible instead.</param>
 /// <param name="ProgressBar">Optional progress bar, advanced at each stage of the export.</param>
-procedure ExportListViewToExcel( const Name: string; ListView: TListView;
-  const Filename: string = ''; ProgressBar: TProgressBar = nil );
+procedure ExportListViewToExcel( const Name: string; ListView: TListView; ProgressBar: TProgressBar = nil );
 
 implementation
 
@@ -108,8 +120,32 @@ begin
   Result            := '''' + AText;
 end;
 
-procedure ExportListViewToExcel( const Name: string; ListView: TListView;
-  const Filename: string = ''; ProgressBar: TProgressBar = nil );
+function ExcelSheetName( const AName: string ): string;
+begin
+  Result            := AName;
+  for var I := 1 to Length( Result ) do
+    if CharInSet( Result[ I ], [ '[', ']', ':', '*', '?', '/', '\' ] ) then
+      Result[ I ]   := '_';
+  Result            := Copy( Result, 1, 31 );
+  while Result.StartsWith( #39 ) do
+    Delete( Result, 1, 1 );
+  while Result.EndsWith( #39 ) do
+    SetLength( Result, Length( Result ) - 1 );
+  if Result = '' then
+    Result          := 'Sheet1';
+end;
+
+function ExcelColumnNeedsText( const AValues: TArray<string> ): Boolean;
+begin
+  Result            := False;
+  // A plain decimal only: a leading zero ( "00123" ), an exponent ( "1E5" ) or a thousands separator would be
+  // changed by Excel, so such a value is text.
+  for var sValue in AValues do
+    if ( sValue <> '' ) and not TRegEx.IsMatch( sValue, '^[+-]?(0|[1-9][0-9]*)([.,][0-9]+)?$' ) then
+      Exit( True );
+end;
+
+procedure ExportListViewToExcel( const Name: string; ListView: TListView; ProgressBar: TProgressBar = nil );
 
   procedure SetProgress( APercent: Integer );
   begin
@@ -172,31 +208,35 @@ begin
     ExcelApp.ScreenUpdating := False;
     Workbook        := ExcelApp.Workbooks.Add;
     Sheet           := Workbook.Sheets.Add;
-    Sheet.Name      := Name;
+    Sheet.Name      := ExcelSheetName( Name );
     SetProgress( 40 );
 
+    // Text format first, column by column ( ExcelColumnNeedsText ): a column of numbers stays numeric.
+    for var LCol := 1 to LColCount do
+    begin
+      var LValues   : TArray<string>;
+      SetLength( LValues, LRowCount );
+      for var LRow := 1 to LRowCount do
+        LValues[ LRow - 1 ] := VarToStr( LData[ LRow + 1, LCol ] );
+      if ExcelColumnNeedsText( LValues ) then
+        Sheet.Range[ Sheet.Cells[ 1, LCol ], Sheet.Cells[ LRowCount + 1, LCol ] ].NumberFormat := '@';
+    end;
     Sheet.Range[ Sheet.Cells[ 1, 1 ], Sheet.Cells[ LRowCount + 1, LColCount ] ].Value := LData;
     Sheet.Range[ Sheet.Cells[ 1, 1 ], Sheet.Cells[ 1, LColCount ] ].Font.Bold := True;
     for var LCol := 0 to LColCount - 1 do
-      Sheet.Columns[ LCol + 1 ].ColumnWidth := ListView.Columns[ LCol ].Width / 6;
-    SetProgress( 90 );
-
-    if Filename <> '' then
-      Workbook.SaveAs( Filename );
+      Sheet.Columns[ LCol + 1 ].ColumnWidth := Min( ListView.Columns[ LCol ].Width / 6, 255.0 );
     SetProgress( 100 );
   except
     on E: Exception do
       ShowMessage( 'Excel export failed:'#13#10 + E.Message );
   end;
 
-  // Best-effort cleanup: restore the UI and either quit (headless save) or show
-  // Excel. Wrapped so a cleanup failure cannot orphan a hidden Excel process.
+  // Best-effort cleanup: restore the UI and show Excel.  Wrapped so a cleanup failure cannot orphan a hidden
+  // Excel process.  ( The headless save-to-file path was removed: nothing used it, and with alerts on, an
+  // overwrite prompt in an invisible Excel would have hung the IDE in the OLE call; review 2026-12-10, paths L18. )
   try
     ExcelApp.ScreenUpdating := True;
-    if Filename <> '' then
-      ExcelApp.Quit
-    else
-      ExcelApp.Visible := True;
+    ExcelApp.Visible := True;
   except
     // ignore - best effort
   end;
@@ -206,14 +246,12 @@ begin
   ExcelApp          := Unassigned;
 end;
 
-class procedure TFormExcelExport.ExportListView( const AName: string;
-  AListView: TListView; const AFilename: string );
+class procedure TFormExcelExport.ExportListView( const AName: string; AListView: TListView );
 begin
   with TFormExcelExport.Create( Application ) do
     try
       FName         := AName;
       FListView     := AListView;
-      FFilename     := AFilename;
       ProgressBar.Position := 0;
       ProgressBar.Max := 100;
       ShowModal;
@@ -243,7 +281,7 @@ begin
   // Let the dialog finish painting before the (blocking) OLE work starts.
   Update;
   try
-    ExportListViewToExcel( FName, FListView, FFilename, ProgressBar );
+    ExportListViewToExcel( FName, FListView, ProgressBar );
   finally
     ModalResult     := mrOk;
   end;

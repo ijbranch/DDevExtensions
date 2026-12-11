@@ -102,8 +102,6 @@ begin
   if ( AProject = nil ) then
     Exit;
 
-  AScanner.AddSearchPath( ExtractFileDir( AProject.FileName ) );
-
   // The compiler's own symbols ( MSWINDOWS, WIN64, VER370 ... ) for the platform being built, so a
   // unit used under $IFDEF MSWINDOWS is a dependency and its $ELSE branch is not.
   if AScanner.RespectConditionals then
@@ -117,10 +115,13 @@ begin
       for var sDefine in VarToStr( Options.Values[ 'Defines' ] ).Split( [ ';' ] ) do
         AScanner.AddDefine( sDefine );
 
-    for var sPath in VarToStr( Options.Values[ 'UnitDir' ] ).Split( [ ';' ] ) do
-      if ( Trim( sPath ) <> '' ) then
-        AScanner.AddSearchPath( ExpandFileName( Trim( sPath ) ) );
   end;
+
+  // Include files are looked for where the compiler looks: the project's folder, its search path and the IDE
+  // library path, macros expanded and relative entries resolved against the project's folder ( not the IDE's
+  // current folder ), as the Dead Code Detector does ( review 2026-12-10, paths L10 ).
+  for var sDir in ProjectIncludeDirs( AProject ) do
+    AScanner.AddSearchPath( sDir );
 
   { The file list is taken once: the progress callback pumps messages, and the project can change
     or close meanwhile - after each pump the scan stops if it is no longer the active project. }

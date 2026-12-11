@@ -108,6 +108,19 @@ implementation
 uses
   Main;
 
+/// <summary>
+/// Removes ADir when it is an empty real folder.  A junction or symbolic link is left alone: RemoveDir on one
+/// removes the link even when its target holds files ( review 2026-12-10, paths L20 ).
+/// </summary>
+/// <param name="ADir">The folder.</param>
+procedure RemoveEmptyFolder( const ADir: string );
+begin
+  var Attr          := GetFileAttributes( PChar( ADir ) );
+  if ( Attr <> INVALID_FILE_ATTRIBUTES ) and ( ( Attr and FILE_ATTRIBUTE_DIRECTORY ) <> 0 ) and
+    ( ( Attr and FILE_ATTRIBUTE_REPARSE_POINT ) = 0 ) then
+    RemoveDir( ADir );
+end;
+
 {$R *.dfm}
 
 var
@@ -148,12 +161,8 @@ begin
   cbxDeleteDdp.Checked := FFileCleaner.DeleteDdp;
   cbxRemoveEmptyModel.Checked := FFileCleaner.RemoveEmptyModel;
   cbxRemoveEmptyHistory.Checked := FFileCleaner.RemoveEmptyHistory;
-{$IFDEF COMPILER9_UP}
   cbxRemoveEmptyModel.Visible := True;
-{$ENDIF COMPILER9_UP}
-{$IFDEF COMPILER10_UP}
   cbxRemoveEmptyHistory.Visible := True;
-{$ENDIF COMPILER10_UP}
 
   cbxActiveClick( cbxActive );
 end;
@@ -230,24 +239,21 @@ begin
     // Use the Unicode-safe LowerCase rather than the legacy ANSI round-trip,
     // which can corrupt non-ASCII path characters on non-Latin code pages.
     Ext             := LowerCase( ExtractFileExt( FileName ) );
-    IsProjectExt    := ( Ext = '.dpr' ) or ( Ext = '.dpk' ) or ( Ext = '.bpr' ) or ( Ext = '.bpk' ) or ( Ext = '.bdsproj' );
-    if ( Ext = '.pas' ) or ( Ext = '.cpp' ) or ( Ext = '.dfm' ) or ( Ext = '.nfm' ) or ( Ext = '.xfm' ) or ( Ext = '.h' ) or
-      IsProjectExt then
+    // A project module's file name is its .dproj, so .dproj is a project too ( it was missing, so a project
+    // save never cleaned its folder; review 2026-12-10, paths L20 review ).
+    IsProjectExt    := ( Ext = '.dproj' ) or ( Ext = '.dpr' ) or ( Ext = '.dpk' );
+    if ( Ext = '.pas' ) or ( Ext = '.dfm' ) or IsProjectExt then
     begin
       try
         if DeleteDdp and not IsProjectExt then
           DeleteFile( ChangeFileExt( FileName, '.ddp' ) );
-{$IFDEF COMPILER9_UP}
         if RemoveEmptyModel then
         begin
-          RemoveDir( ExtractFilePath( FileName ) + 'Modell' );
-          RemoveDir( ExtractFilePath( FileName ) + 'Model' );
+          RemoveEmptyFolder( ExtractFilePath( FileName ) + 'Modell' );
+          RemoveEmptyFolder( ExtractFilePath( FileName ) + 'Model' );
         end;
-{$ENDIF COMPILER9_UP}
-{$IFDEF COMPILER10_UP}
         if RemoveEmptyHistory then
-          RemoveDir( ExtractFilePath( FileName ) + '__history' );
-{$ENDIF COMPILER10_UP}
+          RemoveEmptyFolder( ExtractFilePath( FileName ) + '__history' );
       except
         on E: Exception do
           // Best-effort cleanup must never disrupt the IDE save pipeline; log and continue.

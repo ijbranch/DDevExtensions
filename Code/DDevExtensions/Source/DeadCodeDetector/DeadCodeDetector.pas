@@ -110,37 +110,8 @@ var
 implementation
 
 uses
-  Vcl.Forms, Vcl.Controls, Vcl.Dialogs, ToolsAPIHelpers, AppConsts, IDEUtils,
+  Vcl.Forms, Vcl.Controls, Vcl.Dialogs, ToolsAPIHelpers, AppConsts, IDEUtils, IdeUnitSource,
   FrmDeadCodeDetector, FrmeOptionPageDeadCode;
-
-/// <summary>
-/// Returns the folders an include file is looked for in after its unit's own: the project's folder,
-/// the project's search path and the IDE library path for its platform, macros expanded and each
-/// relative entry made absolute against the project's folder.
-/// </summary>
-/// <param name="Project">The project being analysed.</param>
-/// <returns>Absolute folders, in search order, without duplicates.</returns>
-function ProjectIncludeDirs( const Project: IOTAProject ): TArray<string>;
-begin
-  Result            := nil;
-  var sProjectDir   := ExtractFileDir( Project.FileName );
-  var oDirs         := TStringList.Create;
-  try
-    var sPaths      := sProjectDir;
-    if Project.ProjectOptions <> nil then
-      sPaths        := sPaths + ';' + VarToStr( Project.ProjectOptions.Values[ 'UnitDir' ] );
-    sPaths          := sPaths + ';' + GetProjectEnvOptionPaths( Project, 'LibraryPath' );
-    SplitPaths( oDirs, ExpandDirMacros( sPaths, Project ), True );
-
-    for var sDir in oDirs do
-      if ExtractFileDrive( sDir ) <> '' then
-        Result      := Result + [ sDir ]
-      else
-        Result      := Result + [ ExpandFileName( IncludeTrailingPathDelimiter( sProjectDir ) + sDir ) ];
-  finally
-    oDirs.Free;
-  end;
-end;
 
 function AnalyzeProject( Analyzer: TDeadCodeAnalyzer; const Project: IOTAProject; OnProgress: TSourceScanProgressEvent;
   out DeadCode: TArray<TDeadCodeItem>; out SkippedFiles: Integer ): Boolean;

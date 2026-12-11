@@ -1244,6 +1244,8 @@ When "Show Depth" is enabled, each unit displays a depth number:
 - Find natural architectural layers
 - Spot potential circular dependency risks (units at same depth referencing each other)
 
+Only project units are scanned, so RTL and VCL units do not appear; the depth counts project units only.  Every unit of a cycle shows the same depth: one more than the deepest unit the cycle uses outside itself (since 3.26.40).
+
 #### Understanding the Tree Display
 
 Units involved in any circular reference are marked with `(!)`:
@@ -1547,7 +1549,7 @@ The "Export Graph..." button only appears when `dot.exe` is detected on the syst
 | Element | Meaning |
 |---------|---------|
 | Light green box | Project unit (source file found) |
-| Light blue box | External/RTL unit (no source file) |
+| Light blue box | A unit read without a source file (rare: only project files are scanned, so RTL units are not drawn; the legend shows it only when one is drawn) |
 | Red-bordered box | Unit involved in a circular reference |
 | Solid blue edge | Interface uses dependency |
 | Dashed green edge | Implementation uses dependency |
@@ -1559,11 +1561,11 @@ A legend subgraph is included in the output explaining these conventions.
 ```
 digraph Dependencies {
   rankdir=LR;
-  MainForm [fillcolor=lightgreen];
-  DataModule [fillcolor=lightgreen];
-  SysUtils [fillcolor=lightblue];
-  MainForm -> DataModule [style=solid, color=blue];
-  DataModule -> SysUtils [style=dashed, color=forestgreen];
+  "MainForm" [label="MainForm", fillcolor=lightgreen];
+  "DataModule" [label="DataModule", fillcolor=lightgreen];
+  "Utils" [label="Utils", fillcolor=lightgreen];
+  "MainForm" -> "DataModule" [style=solid, color=blue];
+  "DataModule" -> "Utils" [style=dashed, color=forestgreen];
 }
 ```
 
@@ -1904,6 +1906,8 @@ Since 3.24.16 it watches the folder of every unit in the open projects, not only
 - `.ddp` files
 - Empty `Model` folders (off by default since 3.24.16: an empty Model folder is usually deliberate; modules not yet saved to disk are skipped)
 - Empty `__history` folders
+
+A folder that is a junction or symbolic link is never removed (since 3.26.40): removing one removes the link even when its target holds files.
 
 **64-bit IDE:** a module opened after the IDE started is cleaned after its saves only once DFM Link Guard or External Mod Monitor has picked it up ( within a few seconds, when either is on ); see "Features inactive on the 64-bit IDE host".
 
