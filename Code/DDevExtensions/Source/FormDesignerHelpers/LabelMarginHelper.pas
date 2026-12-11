@@ -13,6 +13,13 @@ unit LabelMarginHelper;
 /// rather than the VCL default. This stops streaming the property out into DFMs unless explicitly
 /// changed and keeps generated DFMs cleaner. Toggle the behaviour via SetLabelMarginActive.
 /// </summary>
+/// <remarks>
+/// Turning the option off restores the VMT, but labels already created keep their TLabelMargins,
+/// a class that lives in this DLL.  The DLL is unloaded only when the IDE closes ( its designer
+/// forms are gone by then ) or when the expert is removed by hand with a designer form open; in that
+/// last case freeing such a label would run code from the unloaded module.  Close designer forms
+/// before removing the expert.
+/// </remarks>
 
 {$I ..\DelphiExtension.inc}
 

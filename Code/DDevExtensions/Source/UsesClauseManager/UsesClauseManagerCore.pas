@@ -826,8 +826,14 @@ begin
   if Result = '' then
     Exit;
   // A relative search-path entry is relative to the project, not to the IDE's current directory.
-  if ( ABaseDirectory <> '' ) and ( ExtractFileDrive( Result ) = '' ) and not Result.StartsWith( PathDelim ) then
-    Result          := IncludeTrailingPathDelimiter( ABaseDirectory ) + Result;
+  if ( ABaseDirectory <> '' ) and ( ExtractFileDrive( Result ) = '' ) then
+  begin
+    if not Result.StartsWith( PathDelim ) then
+      Result        := IncludeTrailingPathDelimiter( ABaseDirectory ) + Result
+    else
+      // A root-relative entry ( \Lib ) is on the project's drive, not the IDE's current one
+      Result        := ExtractFileDrive( ABaseDirectory ) + Result;
+  end;
   Result            := ExcludeTrailingPathDelimiter( ExpandFileName( Result ) );
 end;
 

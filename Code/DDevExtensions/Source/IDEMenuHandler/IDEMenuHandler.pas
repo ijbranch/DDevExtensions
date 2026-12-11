@@ -229,8 +229,6 @@ begin
 end;
 
 procedure TIDEMenuHandler.ActionUpdate( Sender: TObject );
-var
-  IsDelphiPers, IsDelphiNetPers: Boolean;
 begin
 {$IFDEF COMPILER6_UP}
 {$IFNDEF COMPILER9_UP}
@@ -246,11 +244,13 @@ begin
 {$ENDIF ~COMPILER9_UP}
 {$ENDIF COMPILER6_UP}
 
-  IsDelphiPers      := IsDelphiPersonality( nil );
-  IsDelphiNetPers   := IsDelphiNetPersonality( nil );
   if Assigned( FActionFileSelector ) then
   begin
-    FActionFileSelector.Visible := IsDelphiPers or IsDelphiNetPers;
+    // Runs every idle tick: one GetActiveProject.  With no project open the File Selector still
+    // works ( it lists the library path ), so it stays available; it was hidden then.
+    var Project     := GetActiveProject;
+    FActionFileSelector.Visible := ( Project = nil ) or IsDelphiPersonality( Project ) or
+      IsDelphiNetPersonality( Project );
     FActionFileSelector.Enabled := FActionFileSelector.Visible;
   end;
 

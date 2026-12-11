@@ -109,7 +109,13 @@ begin
   if AWithBom then
     Bytes           := TEncoding.UTF8.GetPreamble + Bytes;
   var TempName      := AFileName + '.sorting.tmp';
-  TFile.WriteAllBytes( TempName, Bytes );
+  try
+    TFile.WriteAllBytes( TempName, Bytes );
+  except
+    // A part-written temporary file was left beside the group
+    System.SysUtils.DeleteFile( TempName );
+    raise;
+  end;
   if not MoveFileEx( PChar( TempName ), PChar( AFileName ), MOVEFILE_REPLACE_EXISTING or MOVEFILE_WRITE_THROUGH ) then
   begin
     var Error       := GetLastError;
@@ -185,8 +191,13 @@ begin
       mtConfirmation, [ mbYes, mbNo ], 0 ) <> mrYes ) then
     Exit;
 
-  // Flush the current membership to disk so the file we sort is authoritative.
-  Group.Save( False, True );
+  // Flush the current membership to disk so the file we sort is authoritative.  A failed save
+  // would leave an older file on disk, and sorting it would lose the newer membership.
+  if not Group.Save( False, True ) then
+  begin
+    MessageDlg( 'The project group could not be saved, so it was not sorted.', mtError, [ mbOK ], 0 );
+    Exit;
+  end;
 
   // Everything that can fail happens while the group is still open.
   try

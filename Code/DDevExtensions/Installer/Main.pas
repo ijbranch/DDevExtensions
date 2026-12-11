@@ -401,7 +401,7 @@ begin
   Caption           := Caption + ' ' + sPluginName;
   { Windows 95 compatible way, Win98 supports SHGetSpecialFolderPath() }
   SHGetMalloc( Malloc );
-  if SHGetSpecialFolderLocation( FormMain.Handle, CSIDL_APPDATA, pidl ) = S_OK then
+  if SHGetSpecialFolderLocation( Handle, CSIDL_APPDATA, pidl ) = S_OK then
   begin
     try
       SetLength( Buffer, MAX_PATH * 2 ); // SHGetPathFromIDList has no MaxLen parameter

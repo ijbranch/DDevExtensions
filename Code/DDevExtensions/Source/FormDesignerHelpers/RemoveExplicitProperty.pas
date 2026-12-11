@@ -131,6 +131,10 @@ type
       Result        := IsControl;
   end;
 
+  // The D13 VCL ( 37.0 ) also has SkipInheritedExplicit here, which drops a stale Explicit* delta of an
+  // inherited form whose root is a csDesignInstance.  It is deliberately not copied: this is reached only
+  // outside the designer ( below ), where no root is a design instance, so it could never apply; in the
+  // designer every Explicit* is dropped anyway.
   function DoWriteExplicit( Dim: TExplicitDimension ): Boolean;
   begin
     case Dim of

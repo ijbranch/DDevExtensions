@@ -191,7 +191,12 @@ type
 
     /// <summary>Begins a batch update; pairs with <see cref="EndUpdate"/> to defer writes.</summary>
     procedure BeginUpdate;
-    /// <summary>Ends a batch update; saves if any changes were marked while batched.</summary>
+    /// <summary>
+    /// Ends a batch update; saves if any changes were marked while batched.  A save the file system
+    /// refuses ( the other IDE holding the file, a full disk ) is logged and left marked, so the next
+    /// change saves again: EndUpdate runs in finally blocks during start-up and shutdown, where an
+    /// exception would skip the rest of the menu build or escape the expert's teardown.
+    /// </summary>
     procedure EndUpdate;
 
     /// <summary>Path of the on-disk XML file backing the document.</summary>
@@ -205,7 +210,7 @@ function Configuration: TConfiguration;
 implementation
 
 uses
-  Winapi.Windows, System.Hash, FrmDDevExtOptions, IDEUtils, IDEHooks, Main;
+  Winapi.Windows, System.Hash, System.Win.ComObj, FrmDDevExtOptions, IDEUtils, IDEHooks, Main;
 
 const
   /// <summary>How many times <see cref="TConfiguration.LoadFromFile"/> tries to open and parse the settings file.</summary>
@@ -546,7 +551,18 @@ begin
   Assert( FUpdateLock > 0, 'Unpaired call of EndUpdate' );
   Dec( FUpdateLock );
   if ( FUpdateLock = 0 ) and FModified then
-    Save;
+    try
+      Save;
+    except
+      // FModified stays set: Save clears it only after the file was replaced
+      on E: EInOutError do
+        OutputDebugString( PChar( 'PluginConfig: settings not saved, will retry on the next change - ' + E.Message ) );
+      on E: EStreamError do
+        OutputDebugString( PChar( 'PluginConfig: settings not saved, will retry on the next change - ' + E.Message ) );
+      // MSXML writes the temporary file through a safecall method: its failures arrive as EOleException
+      on E: EOleError do
+        OutputDebugString( PChar( 'PluginConfig: settings not saved, will retry on the next change - ' + E.Message ) );
+    end;
 end;
 
 function TConfiguration.GetNode( const NodeName: string ): IXMLNode;

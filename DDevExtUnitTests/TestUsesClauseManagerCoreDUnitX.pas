@@ -89,7 +89,10 @@ type
     /// </summary>
     [ Test ]
     procedure TestBuildFromDirectoriesResolvesRelativeAndSkipsRepeats;
-    /// <summary>Proves ResolveDirectory makes a relative entry absolute under the base and leaves an absolute one alone.</summary>
+    /// <summary>
+    /// Proves ResolveDirectory makes a relative entry absolute under the base, puts a root-relative one on the base's drive
+    /// ( not the current drive ), and leaves an absolute one alone.
+    /// </summary>
     [ Test ]
     procedure TestResolveDirectory;
     /// <summary>Proves the values of an enumerated type are exported ( fsBold, and one with an explicit ordinal ), not only the type.</summary>
@@ -714,6 +717,9 @@ begin
     'an absolute entry is left alone' );
   Assert.AreEqual( '', TUnitExportsDatabase.ResolveDirectory( '   ', 'C:\Base' ), False,
     'a blank entry resolves to nothing' );
+  // The base is on a drive that is not the current one, so the IDE's current drive cannot pass for it
+  Assert.AreEqual( 'Q:\Lib', TUnitExportsDatabase.ResolveDirectory( '\Lib', 'Q:\Base\Proj' ), False,
+    'a root-relative entry is on the base directory''s drive' );
 end;
 
 { TTestIdentifierUsageAnalyzer }

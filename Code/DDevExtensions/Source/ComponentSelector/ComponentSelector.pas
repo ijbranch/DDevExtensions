@@ -100,6 +100,8 @@ type
     FOnOptionsChanged: TNotifyEvent;
     /// <summary>Toggles grouping of results by palette page.</summary>
     FCheckBoxPaletteSort: TCheckBox;
+    /// <summary>The search glyph from the IDE, loaded at the first unfocused paint and kept until destruction.</summary>
+    FPromptBitmap: HBITMAP;
     /// <summary>Custom WM_PAINT handler that draws the search prompt when unfocused.</summary>
     /// <param name="Msg">The WM_PAINT message.</param>
     procedure WMPaint( var Msg: TWMPaint ); message WM_PAINT;
@@ -114,6 +116,8 @@ type
     /// <summary>Creates the edit and constructs its hosted footer panel and checkboxes.</summary>
     /// <param name="AOwner">Owner component for memory management.</param>
     constructor Create( AOwner: TComponent ); override;
+    /// <summary>Releases the cached search glyph.</summary>
+    destructor Destroy; override;
     /// <summary>Footer panel hosting the option checkboxes and counter.</summary>
     property PanelBottom: TPanel read FPanelBottom;
     /// <summary>Checkbox toggling simple (prefix) search mode.</summary>
@@ -388,6 +392,8 @@ begin
   if Assigned( FToolBar ) and Assigned( FEdit ) then
     SaveToolbarConfig;
   GlobalComponentSelectorCtrl := nil;
+  // The options dialog's page list held a method of this object after it was freed
+  TFormOptions.UnregisterPages( GetOptionPages );
   FHotkeyAction.Free; // must be destroyed after SaveToolbarConfig
   FCompObjects.Free;
   inherited Destroy;
@@ -558,7 +564,8 @@ begin
       if Index mod 2 = 0 then
       begin
         r           := ColorToRGB( Color );
-        Canvas.Brush.Color := RGB( GetRValue( r ) + 10, GetGValue( r ) + 10, GetBValue( r ) + 10 );
+        // Capped: a channel above 245 wrapped to near black ( a white list in a light theme )
+        Canvas.Brush.Color := RGB( Min( 255, GetRValue( r ) + 10 ), Min( 255, GetGValue( r ) + 10 ), Min( 255, GetBValue( r ) + 10 ) );
       end
       else
         Canvas.Brush.Color := Color;
@@ -808,6 +815,13 @@ begin
   SetWindowPos( Panel.Handle, HWND_TOPMOST, Pt.X, Pt.Y, Panel.Width, HPt.Y, SWP_NOACTIVATE );
 end;
 
+destructor TDropDownEdit.Destroy;
+begin
+  if FPromptBitmap <> 0 then
+    DeleteObject( FPromptBitmap );
+  inherited Destroy;
+end;
+
 procedure TDropDownEdit.WMPaint( var Msg: TWMPaint );
 var
   ps                : TPaintStruct;
@@ -821,7 +835,10 @@ var
 begin
   if not Focused then
   begin
-    bmp             := LoadBitmap( GetModuleHandle( delphicoreide_bpl ), 'DEFAULT' );
+    // Loaded once: every unfocused WM_PAINT loaded it again
+    if FPromptBitmap = 0 then
+      FPromptBitmap := LoadBitmap( GetModuleHandle( delphicoreide_bpl ), 'DEFAULT' );
+    bmp             := FPromptBitmap;
     if bmp <> 0 then
     begin
       GetObject( bmp, SizeOf( DibSect ), @DibSect );
@@ -838,7 +855,6 @@ begin
           dc, 0, 0, w, h, SRCCOPY, GetPixel( dc, 0, h - 1 ) );
         SelectObject( dc, orgBmp );
       finally
-        DeleteObject( bmp );
         DeleteDC( dc );
       end;
       S             := sSearchComponent;

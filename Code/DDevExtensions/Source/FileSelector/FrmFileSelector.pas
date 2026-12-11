@@ -59,8 +59,6 @@ type
     FileName: string;
     /// <summary>Form class name when the unit defines one, otherwise empty.</summary>
     FormName: string;
-    /// <summary>Form caption when known, otherwise empty.</summary>
-    FormCaption: string;
     /// <summary>File name relative to the project directory.</summary>
     RelFileName: string;
     /// <summary>True when form metadata has been resolved by the resource thread.</summary>
@@ -232,6 +230,9 @@ type
     /// <summary>Repaints the filter edit when it loses focus.</summary>
     /// <param name="Sender">The filter edit.</param>
     procedure edtFilterExit( Sender: TObject );
+    /// <summary>Ends a held-Shift state when the list loses focus.</summary>
+    /// <param name="Sender">The list view.</param>
+    procedure ListViewExit( Sender: TObject );
     /// <summary>Clears the global FormFileSelector reference and frees the row lists.</summary>
     /// <param name="Sender">The form.</param>
     procedure FormDestroy( Sender: TObject );
@@ -364,6 +365,10 @@ type
     FSortColumn: Integer;
     /// <summary>True for ascending sort, false for descending.</summary>
     FSortAsc: Boolean;
+    /// <summary>True while Shift is held in the list, which clears "Add to implementation uses" for the moment.</summary>
+    FShiftHeld: Boolean;
+    /// <summary>"Add to implementation uses" as it was when Shift went down; restored when Shift is released.</summary>
+    FImplBeforeShift: Boolean;
 
     /// <summary>Master list of every project file row.</summary>
     FAllData: TInfoList;
@@ -376,6 +381,11 @@ type
     /// <summary>Designer parser used to inspect DFM contents during enrichment.</summary>
     FParser: TDesignerParser;
 
+    /// <summary>
+    /// Puts "Add to implementation uses" back as it was before Shift went down, if Shift is still taken as held.  Called at
+    /// Shift's key-up and when focus leaves the list or the filter edit, where the key-up goes to another control.
+    /// </summary>
+    procedure EndShiftHeld;
     /// <summary>Subclassed window proc used to forward keys from the filter edit.</summary>
     /// <param name="Msg">The forwarded window message.</param>
     procedure FilerEditWndProc( var Msg: TMessage );
@@ -459,16 +469,12 @@ procedure SplitFilterText( const Text: string; List: TStrings );
 implementation
 
 uses
-  AppConsts, FrmExcelExport, Main, DtmImages, PluginConfig, System.Variants;
+  AppConsts, FrmExcelExport, Main, DtmImages, PluginConfig, System.Variants, UsesClauseManagerCore;
 
 {$R *.dfm}
 
 var
   FormFileSelector  : TFormFileSelector; // needed for the Sort() callback
-  CachedCurDir      : string;
-  CachedDirs        : string;
-  CachedFiles       : TStrings;
-  CachedSources     : TStrings;
 
 type
   TOpenEdit = class( TEdit );
@@ -659,7 +665,8 @@ begin
     if not Info.FormTypeDetected and ( Info.ImageIndex = imgModuleForm ) then
     begin
       Info.FormTypeDetected := True;
-      case GetFormResourceType( Info.FileName, Info.FormName, Info.FormCaption ) of
+      var sCaption  : string; // GetFormResourceType's out parameter; nothing shows the caption
+      case GetFormResourceType( Info.FileName, Info.FormName, sCaption ) of
         ftFrame:
           Info.ImageIndex := imgModuleFrame;
         ftDataModule:
@@ -760,8 +767,8 @@ begin
 
   GetFilenames;
   LoadSettings;
-  //Sort;
-  UpdateData;
+  // The saved sort column and direction were loaded but never applied.  Sort also calls UpdateData.
+  Sort;
 
   FResourceTypeThread := TResourceTypeThread.Create( Self );
   try
@@ -946,7 +953,23 @@ end;
 
 procedure TFormFileSelector.edtFilterExit( Sender: TObject );
 begin
+  EndShiftHeld;
   edtFilter.Invalidate;
+end;
+
+procedure TFormFileSelector.ListViewExit( Sender: TObject );
+begin
+  EndShiftHeld;
+end;
+
+procedure TFormFileSelector.EndShiftHeld;
+begin
+  if FShiftHeld then
+  begin
+    // Back to what it was before Shift went down: forcing True overrode a box the user had cleared.
+    FShiftHeld      := False;
+    chkUseUnitsImplementation.Checked := FImplBeforeShift;
+  end;
 end;
 
 procedure TFormFileSelector.edtFilterKeyDown( Sender: TObject;
@@ -1079,6 +1102,8 @@ begin
 
   FAllData          := TInfoList.Create;
   FCurrentData      := TInfoList.Create( False );
+  // Until settings say otherwise, the list opens sorted by name, A to Z.
+  FSortAsc          := True;
 end;
 
 procedure TFormFileSelector.FormDestroy( Sender: TObject );
@@ -1264,6 +1289,12 @@ begin
   end
   else if ( Shift = [ ssShift ] ) and ( Key = VK_SHIFT ) then
   begin
+    // Key repeat sends this again while Shift is held: remember the state only on the first.
+    if not FShiftHeld then
+    begin
+      FShiftHeld    := True;
+      FImplBeforeShift := chkUseUnitsImplementation.Checked;
+    end;
     chkUseUnitsImplementation.Checked := False;
   end;
 end;
@@ -1272,9 +1303,7 @@ procedure TFormFileSelector.ListViewKeyUp( Sender: TObject; var Key: Word; Shift
 begin
   inherited;
   if ( Shift = [ ] ) and ( Key = VK_SHIFT ) then
-  begin
-    chkUseUnitsImplementation.Checked := True;
-  end;
+    EndShiftHeld;
 end;
 
 procedure TFormFileSelector.ListViewMouseDown( Sender: TObject;
@@ -1492,7 +1521,6 @@ var
   Dirs              : string;
   DirList, Sources  : TStringList;
   Index {, StartIndex}: Integer;
-  CurDir            : string;
 
   OpenModules       : TStringList;
 begin
@@ -1559,70 +1587,46 @@ begin
     Dirs            := Dirs + ';' + GetProjectEnvOptionPaths( Project, 'LibraryPath' );
     Dirs            := ExpandDirMacros( Dirs, Project );
 
-    { Find files in relative search and browsing paths }
-   { if (CachedCurDir = ExtractFileDir(FProjectFilename)) and (CachedDirs = Dirs) then
-    begin
-      StartIndex := Files.Count;
-      Files.AddStrings(CachedFiles);
-      for I := 0 to CachedFiles.Count - 1 do
-        FilesHash.Add(AnsiUpperCase(ChangeFileExt(ExtractFileName(CachedFiles[I]), '')), StartIndex + I);
-      Sources.Assign(CachedSources);
-      for I := 0 to CachedSources.Count - 1 do
-        SourcesHash.Add(AnsiUpperCase(ChangeFileExt(ExtractFileName(CachedSources[I]), '')), I);
-    end
-    else}
-    begin
-      CurDir        := GetCurrentDir;
-      try
-        if FProjectFilename <> '' then
-        begin
-          CachedCurDir := ExtractFileDir( FProjectFilename );
-          SetCurrentDir( CachedCurDir );
-        end
-        else
-          CachedCurDir := CurDir;
-
-        CachedDirs  := Dirs;
-        if CachedFiles <> nil then
-          CachedFiles.Clear
-        else
-          CachedFiles := TStringList.Create;
-        if CachedSources <> nil then
-          CachedSources.Clear
-        else
-          CachedSources := TStringList.Create;
-
-        { Collect source and DCU files }
-        DirList.Clear;
-        SplitPaths( DirList, Dirs, True );
-        for I := 0 to DirList.Count - 1 do
-          CollectFiles( {$IFNDEF COMPILER12_UP}Project, {$ENDIF}Files, CachedFiles, FilesHash,
-            ExpandFileName( ExcludeTrailingPathDelimiter( DirList[ I ] ) ), False );
-        Files.AddStrings( CachedFiles );
-
-        { Collect source files for DCUs without source in the library path }
-        Dirs        := GetProjectEnvOptionPaths( Project, 'BrowsingPath' );
-        Dirs        := ExpandDirMacros( Dirs, Project );
-        DirList.Clear;
-        SplitPaths( DirList, Dirs, True );
-        for I := 0 to DirList.Count - 1 do
-          CollectFiles( {$IFNDEF COMPILER12_UP}Project, {$ENDIF}nil, Sources, SourcesHash,
-            ExpandFileName( ExcludeTrailingPathDelimiter( DirList[ I ] ) ), True );
-
-        // Add the source files from other projects in the group, that the active projects can
-        // access through DCU files.
-        Group       := GetActiveProjectGroup( );
-        if Group <> nil then
-          for I := 0 to Group.ProjectCount - 1 do
-            if Group.Projects[ I ] <> Project then
-              if Group.Projects[ I ].ProjectType = sPackage then
-                AddProjectSource( Group.Projects[ I ], nil, Sources, SourcesHash );
-
-        CachedSources.Assign( Sources );
-      finally
-        SetCurrentDir( CurDir );
+    { Find files in the search and browsing paths.  A relative entry is resolved against the
+      project's folder, not by changing the IDE's current directory ( process-wide, seen by every
+      IDE thread while the scan runs ). }
+    var sBaseDir    := ExtractFileDir( FProjectFilename );
+    var oFound      := TStringList.Create;
+    try
+      { Collect source and DCU files }
+      DirList.Clear;
+      SplitPaths( DirList, Dirs, True );
+      for I := 0 to DirList.Count - 1 do
+      begin
+        var sDir    := TUnitExportsDatabase.ResolveDirectory( DirList[ I ], sBaseDir );
+        if sDir <> '' then // a blank entry would scan the root of the current drive
+          CollectFiles( {$IFNDEF COMPILER12_UP}Project, {$ENDIF}Files, oFound, FilesHash, sDir, False );
       end;
+      Files.AddStrings( oFound );
+    finally
+      oFound.Free;
     end;
+
+    { Collect source files for DCUs without source in the library path }
+    Dirs            := GetProjectEnvOptionPaths( Project, 'BrowsingPath' );
+    Dirs            := ExpandDirMacros( Dirs, Project );
+    DirList.Clear;
+    SplitPaths( DirList, Dirs, True );
+    for I := 0 to DirList.Count - 1 do
+    begin
+      var sDir      := TUnitExportsDatabase.ResolveDirectory( DirList[ I ], sBaseDir );
+      if sDir <> '' then
+        CollectFiles( {$IFNDEF COMPILER12_UP}Project, {$ENDIF}nil, Sources, SourcesHash, sDir, True );
+    end;
+
+    // Add the source files from other projects in the group, that the active projects can
+    // access through DCU files.
+    Group           := GetActiveProjectGroup( );
+    if Group <> nil then
+      for I := 0 to Group.ProjectCount - 1 do
+        if Group.Projects[ I ] <> Project then
+          if Group.Projects[ I ].ProjectType = sPackage then
+            AddProjectSource( Group.Projects[ I ], nil, Sources, SourcesHash );
 
     { Fill the OpenModules hash table }
     for I := 0 to ModuleServices.ModuleCount - 1 do
@@ -1778,7 +1782,11 @@ begin
       begin
         FSortColumn := VarToIntDef( Xml.Attributes[ 'SortColumn' ], FSortColumn );
         FSortAsc    := VarToBoolDef( Xml.Attributes[ 'SortAsc' ], FSortAsc );
-        cbxFilterField.ItemIndex := VarToIntDef( Xml.Attributes[ 'ColumnFilter' ], cbxFilterField.ItemIndex );
+        var iFilterField := VarToIntDef( Xml.Attributes[ 'ColumnFilter' ], cbxFilterField.ItemIndex );
+        // A value from another version ( or a hand edit ) outside the list left no field selected,
+        // and the filter then matched nothing: keep the default instead.
+        if ( iFilterField >= 0 ) and ( iFilterField < cbxFilterField.Items.Count ) then
+          cbxFilterField.ItemIndex := iFilterField;
         ColIndex    := 0;
         for I := 0 to Xml.ChildNodes.Count - 1 do
         begin
@@ -2257,10 +2265,5 @@ begin
   popOptions.Popup( R.Left, R.Bottom );
 end;
 
-initialization
-
-finalization
-  FreeAndNil( CachedFiles );
-  FreeAndNil( CachedSources );
 end.
 

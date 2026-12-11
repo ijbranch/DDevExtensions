@@ -1408,8 +1408,15 @@ begin
     EditCtrl        := Screen.ActiveControl;
     if ( EditCtrl <> nil ) and ( EditCtrl.Name = 'Editor' ) and EditCtrl.ClassNameIs( 'TEditControl' ) then
     begin
-      TAction( FindDecl ).ActionList.Tag := NativeInt( EditCtrl );
-      TAction( FindDecl ).Execute;
+      // The IDE's action reads its editor from the list's Tag; put the old value back afterwards
+      var oList     := TAction( FindDecl ).ActionList;
+      var iOldTag   := oList.Tag;
+      oList.Tag     := NativeInt( EditCtrl );
+      try
+        TAction( FindDecl ).Execute;
+      finally
+        oList.Tag   := iOldTag;
+      end;
       Result        := True;
     end;
   end;

@@ -53,6 +53,7 @@ inherited FormFileSelector: TFormFileSelector
     OnDblClick = ListViewDblClick
     OnDragDrop = ListViewDragDrop
     OnDragOver = ListViewDragOver
+    OnExit = ListViewExit
     OnInfoTip = ListViewInfoTip
     OnKeyDown = ListViewKeyDown
     OnKeyUp = ListViewKeyUp
