@@ -2442,6 +2442,23 @@ When enabled, the TextHeight property is read from existing DFM files but never 
 
 ---
 
+### Search Bar at the Top (New in 3.28)
+
+**Purpose:** Shows the code editor's search bar ( Ctrl+F ) at the top of the editor instead of the bottom.
+
+**Default:** OFF ( the IDE's own default, bottom ).
+
+**Location:** Tools > DDevExtensions > Options... > Extended IDE Settings ( "Search bar at the top of the editor" ).  Takes effect after the IDE restarts.
+
+#### How It Works
+
+- The IDE has its own undocumented setting for this: the REG_SZ value `TopSearchBar` = `1` under its `Globals` key ( `HKCU\Software\Embarcadero\BDS\37.0\Globals` ).  It reads the value at start-up and aligns `TEditWindow.SearchPanel` to the top every time the bar is shown.  The check box only writes the value or deletes it ( `TDSUFeaturesConfig.SetTopSearchBar`, through `SetRegValue` ); no IDE code is hooked, so it works in the 32-bit and 64-bit IDEs alike.
+- The value is read back from the registry when the options load, so a value set outside DDevExtensions shows as ticked.
+- Moving the panel from an expert does not work: the IDE resets its `Align` to the bottom every time the bar opens.  Do not load another expert that moves the panel ( such as XE Plus Pack's Find Bar Position ) beside this setting.
+- Undocumented: check it after a RAD Studio update.
+
+---
+
 ### Structure View Search
 
 **Purpose:** Adds a search/filter box to the Structure View panel for quickly finding methods, properties, and other elements.

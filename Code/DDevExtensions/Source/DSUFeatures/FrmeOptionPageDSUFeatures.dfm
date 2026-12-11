@@ -1,14 +1,14 @@
 inherited FrameOptionPageDSUFeatures: TFrameOptionPageDSUFeatures
   Width = 385
-  Height = 366
+  Height = 389
   TabStop = True
   ExplicitWidth = 385
-  ExplicitHeight = 366
+  ExplicitHeight = 389
   inherited pnlClient: TPanel
     Width = 385
-    Height = 317
+    Height = 340
     ExplicitWidth = 385
-    ExplicitHeight = 317
+    ExplicitHeight = 340
     object lblEditorTabDblClickAction: TLabel
       Left = 8
       Top = 216
@@ -155,6 +155,17 @@ inherited FrameOptionPageDSUFeatures: TFrameOptionPageDSUFeatures
       ParentShowHint = False
       ShowHint = True
       TabOrder = 10
+    end
+    object chkTopSearchBar: TCheckBox
+      Left = 8
+      Top = 322
+      Width = 337
+      Height = 17
+      Hint = 'The IDE'#39's own setting ( Globals\TopSearchBar ), read when the IDE starts'
+      Caption = 'Search bar at the top of the editor (requires IDE restart)'
+      ParentShowHint = False
+      ShowHint = True
+      TabOrder = 13
     end
   end
   inherited pnlDescription: TPanel
