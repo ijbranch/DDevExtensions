@@ -468,6 +468,20 @@ begin
       PAnsiChar( UTF8Encode( 'CompilerInterceptor: ' + Operation + ' raised ' + ExceptObjectText( ExceptObject ) ) ) );
 end;
 
+/// <summary>
+/// Reports, as a compiler warning, an exception freeing an interceptor's file raised in the Close callback.  Call it
+/// only from an except block.  Kept out of <c>ClosePascalFile</c> on purpose: see there.
+/// </summary>
+procedure ReportCloseFault;
+begin
+  if Assigned( OrgPascalComInOut.BMessage ) then
+    OrgPascalComInOut.BMessage( mkWarning, 0, nil, 0, 0, 0,
+      PAnsiChar( UTF8Encode( 'CompilerInterceptor: Close raised ' + ExceptObjectText( ExceptObject ) ) ) );
+end;
+
+// The compiler reads the original Close's result from EAX, which this hook, declared as a procedure, passes on only
+// because nothing runs after the original's call.  So no managed value ( string, interface ) may live here: their
+// clean-up runs in the epilogue, overwrites EAX, and every .dcu and .exe then fails with "Close error" ( 1.5.3 ).
 procedure ClosePascalFile( hFile: THandle ); pascal;
 var
   h                 : THandle;
@@ -481,9 +495,7 @@ begin
         TOpenFile( hFile ).Free; // releases the interceptor's stream, whose destructor may raise
       except
         // Bare except: see ReportStreamFault.  The compiler's own handle is still closed below.
-        if Assigned( OrgPascalComInOut.BMessage ) then
-          OrgPascalComInOut.BMessage( mkWarning, 0, nil, 0, 0, 0,
-            PAnsiChar( UTF8Encode( 'CompilerInterceptor: Close raised ' + ExceptObjectText( ExceptObject ) ) ) );
+        ReportCloseFault;
       end;
     end
     else
