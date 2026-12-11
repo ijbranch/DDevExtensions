@@ -187,6 +187,12 @@
         <DCCReference Include="TestFileWatcherDUnitX.pas"/>
         <DCCReference Include="..\Shared\Hooking.pas"/>
         <DCCReference Include="TestHookingDUnitX.pas"/>
+        <DCCReference Include="..\Shared\IDE\DirMacros.pas"/>
+        <DCCReference Include="..\Shared\IDE\HtHint.pas"/>
+        <DCCReference Include="..\Shared\IDE\FrmBase.pas">
+            <Form>FormBase</Form>
+        </DCCReference>
+        <DCCReference Include="TestDirMacrosDUnitX.pas"/>
         <DCCReference Include="..\Code\DDevExtensions\Source\TodoAggregator\TodoAggregatorCore.pas"/>
         <DCCReference Include="TestTodoAggregatorCoreDUnitX.pas"/>
         <DCCReference Include="..\Code\DDevExtensions\Source\DfmPasConsistency\DfmPasConsistencyCore.pas"/>

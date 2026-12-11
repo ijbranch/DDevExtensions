@@ -207,6 +207,13 @@ type
     /// <summary>File-watcher callback ( on the main thread ); queues the file for refresh and resets the debounce timer.</summary>
     /// <param name="FileName">File reported as changed.</param>
     procedure HandleFileChanged( const FileName: string );
+    /// <summary>
+    /// File-watcher callback ( on the main thread ) for a directory whose changes overflowed the
+    /// notification buffer: every open module file in it is treated as changed.  The refresh that
+    /// follows is unforced, so the IDE reloads only those whose time really moved.
+    /// </summary>
+    /// <param name="Directory">The directory, with its trailing separator.</param>
+    procedure HandleOverflow( const Directory: string );
     /// <summary>Debounce-timer callback; refreshes all queued modules whose editor buffers have not been modified.</summary>
     /// <param name="Sender">The debounce timer.</param>
     procedure HandleDebounceTimer( Sender: TObject );
@@ -337,6 +344,7 @@ begin
 
   FFileWatcher      := TFileWatcher.Create;
   FFileWatcher.OnFileChanged := HandleFileChanged;
+  FFileWatcher.OnOverflow := HandleOverflow;
 
   FModuleNotifier   := TModuleDataNotifier.Create;
   FModuleNotifier.AfterSave := HandleModuleAfterSave;
@@ -851,6 +859,38 @@ begin
   FDebounceTimer.Enabled := False;
   FDebounceTimer.Interval := FDebounceMs;
   FDebounceTimer.Enabled := True;
+
+end;
+
+procedure TExternalModMonitorConfig.HandleOverflow( const Directory: string );
+var
+  ModuleServices    : IOTAModuleServices;
+begin
+
+  if not FActive then
+    Exit;
+  if not Supports( BorlandIDEServices, IOTAModuleServices, ModuleServices ) then
+    Exit;
+
+  for var iModule := 0 to ModuleServices.ModuleCount - 1 do
+  begin
+    var Module      := ModuleServices.Modules[ iModule ];
+    for var iFile := 0 to Module.ModuleFileCount - 1 do
+    begin
+      var FileName  := '';
+      try
+        var Editor  := Module.ModuleFileEditors[ iFile ];
+        if Editor <> nil then
+          FileName  := Editor.FileName;
+      except
+        // A transient ToolsAPI fault on one editor ( as in IsModuleModifiedInEditor ): skip that file.
+        on E: Exception do
+          OutputDebugString( PChar( 'DDevExtensions ExternalModMonitor overflow: ' + E.Message ) );
+      end;
+      if ( FileName <> '' ) and SameText( ExtractFilePath( FileName ), Directory ) then
+        HandleFileChanged( FileName );
+    end;
+  end;
 
 end;
 

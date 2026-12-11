@@ -110,6 +110,8 @@ The IDE's warning threshold is undocumented. Do not hard-code a guess — expose
 
 **Decision:** implement a self-contained expander in the new pure core unit, taking a caller-supplied macro table. Do not modify `ExpandDirMacros` in this change — it is shared by several features and altering its precedence is a separate, riskier commit. Raise it as a follow-up.
 
+> **Follow-up done (2026-12-11, 3.26.41):** `ExpandDirMacros` now takes `$(Platform)` and `$(Config)` from the project before the environment and leaves an unknown macro as written ( scanner: `Shared\IDE\DirMacros.pas` ).  It still reads neither IDE Environment Variables override key.
+
 ---
 
 ## 5. Unit plan

@@ -1191,7 +1191,7 @@ begin
     Exit;
   InfoTip           := Format( '<b>Filename:</b> %s' + sLineBreak +
     '<b>Filesize:</b> %d Bytes',
-    [ Info.FileName, GetFileSize( Info.FileName ) ] );
+    [ Info.FileName, GetFileSizeByName( Info.FileName ) ] );
   if Info.FormName <> '' then
   begin
     FormFileName    := ChangeFileExt( Info.FileName, '.dfm' );
@@ -1211,7 +1211,7 @@ begin
       InfoTip       := InfoTip + sLineBreak + sLineBreak +
         Format( '<b>Formname:</b> %s' + sLineBreak +
         '<b>Formsize:</b> %d Bytes',
-        [ Info.FormName, GetFileSize( FormFileName ) ] );
+        [ Info.FormName, GetFileSizeByName( FormFileName ) ] );
     end;
   end;
 end;

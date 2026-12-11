@@ -22,6 +22,11 @@ type
     FChanged: string;
     /// <summary>When set, only a report of this file is recorded in FChanged.</summary>
     FExpected: string;
+    /// <summary>Directory of the last overflow reported by the watcher.</summary>
+    FOverflowDir: string;
+    /// <summary>Records Directory as the last overflow reported.</summary>
+    /// <param name="Directory">The directory whose changes overflowed.</param>
+    procedure HandleOverflow( const Directory: string );
     /// <summary>Records FileName as the last change reported.</summary>
     /// <param name="FileName">Full path of the modified file.</param>
     procedure HandleChange( const FileName: string );
@@ -62,12 +67,19 @@ type
     /// </summary>
     [ Test ]
     procedure TestReportsRenameIntoPlace;
+    /// <summary>
+    /// Proves a burst of changes larger than the notification buffer is reported as an overflow of
+    /// its directory.  Windows completes such a read with no records, and the watcher dropped it,
+    /// so every change in the burst went unseen.
+    /// </summary>
+    [ Test ]
+    procedure TestReportsOverflow;
   end;
 
 implementation
 
 uses
-  Winapi.Windows, System.Classes, System.IOUtils, FileWatcher;
+  Winapi.Windows, Winapi.TlHelp32, System.Classes, System.IOUtils, System.Generics.Collections, FileWatcher;
 
 procedure TTestFileWatcher.Setup;
 begin
@@ -83,6 +95,12 @@ begin
   FRoot             := '';
   FChanged          := '';
   FExpected         := '';
+  FOverflowDir      := '';
+end;
+
+procedure TTestFileWatcher.HandleOverflow( const Directory: string );
+begin
+  FOverflowDir      := Directory;
 end;
 
 procedure TTestFileWatcher.HandleChange( const FileName: string );
@@ -208,6 +226,110 @@ begin
     Assert.AreEqual( sFile, FChanged, True );
   finally
     oWatcher.Free;
+  end;
+end;
+
+const
+  /// <summary>Access right to suspend and resume a thread ( winnt.h ).</summary>
+  cThreadSuspendResume = $0002;
+
+/// <summary>Opens a thread by id; Winapi.Windows does not declare it.</summary>
+/// <param name="dwDesiredAccess">Access rights requested.</param>
+/// <param name="bInheritHandle">Whether child processes inherit the handle.</param>
+/// <param name="dwThreadId">The thread's id.</param>
+/// <returns>The thread handle, or 0 on failure.</returns>
+function OpenThread( dwDesiredAccess: DWORD; bInheritHandle: BOOL; dwThreadId: DWORD ): THandle; stdcall;
+  external kernel32 name 'OpenThread';
+
+/// <summary>Lists the ids of this process's threads.</summary>
+/// <returns>The thread ids.</returns>
+function ProcessThreadIds: TList<DWORD>;
+begin
+  Result            := TList<DWORD>.Create;
+  var hSnap         := CreateToolhelp32Snapshot( TH32CS_SNAPTHREAD, 0 );
+  if hSnap = INVALID_HANDLE_VALUE then
+    RaiseLastOSError;
+  try
+    var rEntry      : TThreadEntry32;
+    rEntry.dwSize   := SizeOf( rEntry );
+    if Thread32First( hSnap, rEntry ) then
+      repeat
+        if rEntry.th32OwnerProcessID = GetCurrentProcessId then
+          Result.Add( rEntry.th32ThreadID );
+      until not Thread32Next( hSnap, rEntry );
+  finally
+    CloseHandle( hSnap );
+  end;
+end;
+
+procedure TTestFileWatcher.TestReportsOverflow;
+const
+  cFiles            = 200;
+begin
+  var sDir          := TPath.Combine( FRoot, 'burst' );
+  TDirectory.CreateDirectory( sDir );
+  // Long names: each record is about 400 bytes, so ten changes fill the 4 KB buffer.
+  var aFiles        : TArray<string>;
+  SetLength( aFiles, cFiles );
+  for var iFile := 0 to cFiles - 1 do
+  begin
+    aFiles[ iFile ] := TPath.Combine( sDir, Format( '%.3d', [ iFile ] ) + StringOfChar( 'x', 180 ) + '.pas' );
+    CreateFileQuietly( aFiles[ iFile ] );
+  end;
+
+  var oBefore       := ProcessThreadIds;
+  var oWatcher      := TFileWatcher.Create;
+  try
+    oWatcher.OnFileChanged := HandleChange;
+    oWatcher.OnOverflow := HandleOverflow;
+    oWatcher.AddWatch( sDir );
+    Assert.IsTrue( RepeatUntilReported(
+        procedure
+        begin
+          TFile.AppendAllText( aFiles[ 0 ], 'two' );
+        end, aFiles[ 0 ], 10000 ), 'The watcher never started' );
+
+    // The worker re-arms its read faster than files can be written, so hold it still: the
+    // changes then pile up in Windows' own buffer, which overflows.
+    var oAfter      := ProcessThreadIds;
+    var hWorker     : THandle := 0;
+    try
+      for var iId in oAfter do
+        if not oBefore.Contains( iId ) then
+        begin
+          Assert.AreEqual( THandle( 0 ), hWorker, 'More than one new thread' );
+          hWorker   := OpenThread( cThreadSuspendResume, False, iId );
+        end;
+    finally
+      oAfter.Free;
+    end;
+    Assert.AreNotEqual( THandle( 0 ), hWorker, 'Worker thread not found' );
+    try
+      Assert.AreNotEqual( DWORD( -1 ), SuspendThread( hWorker ), 'SuspendThread' );
+      try
+        for var sFile in aFiles do
+          TFile.AppendAllText( sFile, 'more' );
+      finally
+        ResumeThread( hWorker );
+      end;
+    finally
+      CloseHandle( hWorker );
+    end;
+
+    var iStart      := GetTickCount64;
+    while ( FOverflowDir = '' ) and ( GetTickCount64 - iStart < 10000 ) do
+      CheckSynchronize( 20 );
+    Assert.AreEqual( IncludeTrailingPathDelimiter( sDir ), FOverflowDir, 'No overflow reported' );
+
+    // The watch survives the overflow: a later change is still reported.
+    Assert.IsTrue( RepeatUntilReported(
+        procedure
+        begin
+          TFile.AppendAllText( aFiles[ 1 ], 'after' );
+        end, aFiles[ 1 ], 10000 ), 'The watch stopped after the overflow' );
+  finally
+    oWatcher.Free;
+    oBefore.Free;
   end;
 end;
 

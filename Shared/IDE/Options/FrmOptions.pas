@@ -11,7 +11,7 @@ unit FrmOptions;
 
 /// <summary>
 /// Top-level "Options" dialog used by the plugin. Subclasses or callers register page
-/// providers (TOptionPagesEvent/TOptionPagesProc) which are queried whenever the dialog opens
+/// providers (TOptionPagesEvent) which are queried whenever the dialog opens
 /// to build the tree on the left. Includes a clickable URL label that opens in the default
 /// browser.
 /// </summary>
@@ -25,8 +25,6 @@ uses
 type
   /// <summary>Method-typed callback that returns a TTreePage to display in the options dialog.</summary>
   TOptionPagesEvent = function: TTreePage of object;
-  /// <summary>Function-typed callback that returns a TTreePage to display in the options dialog.</summary>
-  TOptionPagesProc = function: TTreePage;
 
   /// <summary>Concrete options dialog. Maintains a class-level registry of page providers.</summary>
   TFormOptions = class( TFormTreePages )
@@ -61,15 +59,6 @@ type
     /// </summary>
     /// <param name="OptionPages">The provider passed to RegisterPages.</param>
     class procedure UnregisterPages( const OptionPages: TOptionPagesEvent );
-    /// <summary>Registers a function-typed page provider.</summary>
-    /// <param name="OptionPages">Routine that returns the provider's page tree each time the dialog opens.</param>
-    class procedure RegisterPagesEx( const OptionPages: TOptionPagesProc );
-    /// <summary>
-    /// Removes a previously registered function-typed page provider (the first entry with the
-    /// same routine).  Safe to call when nothing is registered and after finalization.
-    /// </summary>
-    /// <param name="OptionPages">The provider passed to RegisterPagesEx.</param>
-    class procedure UnregisterPagesEx( const OptionPages: TOptionPagesProc );
   end;
 
 implementation
@@ -82,7 +71,6 @@ var
 type
   TOptionPages = class( TObject )
     Event: TOptionPagesEvent;
-    Proc: TOptionPagesProc;
   end;
 
   { TFormOptions }
@@ -126,37 +114,6 @@ begin
   end;
 end;
 
-class procedure TFormOptions.RegisterPagesEx( const OptionPages: TOptionPagesProc );
-var
-  Item              : TOptionPages;
-begin
-  if GetGlobalOptionPages = nil then
-    SetGlobalOptionPages( TObjectList.Create );
-
-  Item              := TOptionPages.Create;
-  Item.Proc         := OptionPages;
-  GetGlobalOptionPages.Add( Item );
-end;
-
-class procedure TFormOptions.UnregisterPagesEx( const OptionPages: TOptionPagesProc );
-var
-  i                 : Integer;
-begin
-  if GetGlobalOptionPages <> nil then
-  begin
-    for i := GetGlobalOptionPages.Count - 1 downto 0 do
-    begin
-      // Compare the routine addresses, not the addresses of the two variables holding them
-      // (which always differ, so the old "<>" deleted whichever provider came first).
-      if @TOptionPages( GetGlobalOptionPages[ i ] ).Proc = @OptionPages then
-      begin
-        GetGlobalOptionPages.Delete( i );
-        Break;
-      end;
-    end;
-  end;
-end;
-
 procedure TFormOptions.PopulateRootPage( Root: TTreePage );
 var
   i                 : Integer;
@@ -170,8 +127,6 @@ begin
       OptionPages   := TOptionPages( GetGlobalOptionPages[ i ] );
       if Assigned( OptionPages.Event ) then
         Page        := OptionPages.Event( )
-      else if Assigned( OptionPages.Proc ) then
-        Page        := OptionPages.Proc( )
       else
         Page        := nil;
 

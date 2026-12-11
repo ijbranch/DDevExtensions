@@ -316,8 +316,8 @@ var
 begin
   Macros            := MakeMacros( [ 'BDS=' + BdsDir ] );
   try
-    // Deliberately unlike IDEUtils.ExpandDirMacros, which DELETES the macro and
-    // silently produces a bare "\x".
+    // An unknown macro is kept, never deleted: a bare "\x" would name the root of the
+    // current drive ( IDEUtils.ExpandDirMacros has behaved the same since 3.26.41 ).
     Assert.AreEqual( '$(NOPE)\x', ExpandLibraryMacros( '$(NOPE)\x', Macros ) );
   finally
     Macros.Free;

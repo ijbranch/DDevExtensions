@@ -677,7 +677,13 @@ begin
   DCCVersion.Release := 0;
   DCCVersion.Build  := 0;
 
-  GetModuleFileName( GetDccHandle, FileName, Length( FileName ) );
+  // A failed load gives handle 0, and GetModuleFileName( 0 ) names the IDE's own exe, whose version
+  // would be taken for the compiler's: keep the CompilerVersion estimate instead.
+  var hDcc          := GetDccHandle;
+  if hDcc = 0 then
+    Exit;
+  if GetModuleFileName( hDcc, FileName, Length( FileName ) ) = 0 then
+    Exit;
 
   Size              := GetFileVersionInfoSize( FileName, H );
   if Size <> 0 then

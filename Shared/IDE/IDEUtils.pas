@@ -74,8 +74,8 @@ function ExcludeTrailingPathDelimiter( const Dir: string ): string;
 function FileAgeFindFile( const Filename: string ): Integer;
 /// <summary>Returns the size in bytes of Filename without opening it.</summary>
 /// <param name="Filename">File to query.</param>
-/// <returns>The low 32 bits of the file size, or 0 when the file is missing.</returns>
-function GetFileSize( const Filename: string ): Cardinal;
+/// <returns>The file size, or 0 when the file is missing.</returns>
+function GetFileSizeByName( const Filename: string ): Int64;
 /// <summary>Generates a unique temporary filename in the user temp directory using Base as the prefix.</summary>
 /// <exception cref="EOSError">Raised when GetTempFileName fails.</exception>
 /// <param name="Base">Prefix for the temporary file name.</param>
@@ -243,28 +243,12 @@ function MakeNotifyEvent( Data, Code: Pointer ): TNotifyEvent;
 
 /// <summary>
 /// Recovers the underlying Delphi TObject from an interface reference by inspecting the
-/// thunk that QueryInterface uses to compute Self.
+/// thunk that QueryInterface uses to compute Self ( Win32 ), else through the RTL's cast GUID.
 /// </summary>
 /// <param name="Intf">Interface reference; may be nil.</param>
-/// <returns>The implementing object, or nil when Intf is nil or not implemented by a Delphi object.</returns>
+/// <returns>The implementing object, or nil when Intf is nil or not implemented by a Delphi object:
+/// callers check for nil.</returns>
 function DelphiInterfaceToObject( const Intf: IInterface ): TObject;
-/// <summary>Returns the address of the QueryInterface implementation referenced by Intf's vtable.</summary>
-/// <param name="Intf">Interface reference.</param>
-/// <returns>The QueryInterface implementation, or nil when the thunk is not recognised (x86 thunks only).</returns>
-function GetQueryInterfaceImplFromDelphiInterface( const Intf: IInterface ): Pointer;
-/// <summary>Returns the address of the method at VmtOffset in the vtable referenced by Intf.</summary>
-/// <param name="Intf">Interface reference.</param>
-/// <param name="VmtOffset">Byte offset of the method in the interface table.</param>
-/// <returns>The method implementation, or nil when the thunk is not recognised (x86 thunks only).</returns>
-function GetMethodImplFromDelphiInterface( const Intf: IInterface; VmtOffset: Integer ): Pointer;
-/// <summary>Scans Obj's fields and returns the first (or last) one whose object's class hierarchy contains AClassName.</summary>
-/// <exception cref="Exception">Raised when no matching field is found.</exception>
-/// <param name="Obj">Object whose fields are scanned.</param>
-/// <param name="AClassName">Class name the field's object must have or inherit.</param>
-/// <param name="FindLast">True to scan from the last field backwards.</param>
-/// <returns>The object held in the matching field.</returns>
-/// <exception cref="Exception">Raised when no field holds such an object.</exception>
-function FindObjectField( Obj: TObject; const AClassName: string; FindLast: Boolean = False ): TObject;
 /// <summary>Returns the byte offset within Obj of a field whose object inherits from AClassName, or 0 when not found.</summary>
 /// <param name="Obj">Object whose fields are scanned; nil gives 0.</param>
 /// <param name="AClassName">Class name the field's object must have or inherit.</param>
@@ -329,7 +313,8 @@ function GetBDSProjectsDir: string;
 /// <summary>Expands $(NAME) macros (BDS, PLATFORM, CONFIG, BDSPROJECTSDIR, environment variables) inside Path.</summary>
 /// <param name="Path">Source path containing $(NAME) tokens.</param>
 /// <param name="Project">Optional project used to resolve PLATFORM/CONFIG; defaults to the active project.</param>
-/// <returns>Path with every macro replaced; an unknown macro becomes an empty string.</returns>
+/// <returns>Path with every known macro replaced.  PLATFORM and CONFIG come from the project before the
+/// environment; an unknown macro is left as written ( see DirMacros.ExpandDirMacroText ).</returns>
 function ExpandDirMacros( const Path: string; Project: IOTAProject = nil ): string;
 /// <summary>Expands $(NAME) macros inside Expression using the supplied name/value array.</summary>
 /// <param name="Expression">Source expression.</param>
@@ -374,7 +359,7 @@ var
 implementation
 
 uses
-  System.Win.Registry, IDEHooks;
+  System.Win.Registry, IDEHooks, DirMacros;
 
 function ReadGlobalRegOption( const ValueName: string; DefaultValue: Boolean ): Boolean;
 var
@@ -569,69 +554,6 @@ begin
   Result            := False;
 end;
 
-function GetMethodImplFromDelphiInterface( const Intf: IInterface; VmtOffset: Integer ): Pointer;
-type
-  PEntry = ^TEntry;
-  TEntry = packed record
-    case Byte of
-      // stdcall, safecall, cdecl, pascal:
-      0: ( // add dword ptr [esp+$04], -i8
-        AddArgShort: LongWord; // $83 $44 $24 $04
-        ArgShortOffset: Shortint; // -i8
-        ShortJmp: Byte;
-        ShortJmpOffset: Integer;
-        );
-      1: ( // add [esp+$04], -i32
-        AddArgLong: LongWord; // $81 $44 $24 $04
-        ArgLongOffset: Longint; // -i32
-        LongJmp: Byte;
-        LongJmpOffset: Integer;
-        );
-      // register:
-      2: ( // add eax, -i8
-        RegAddArgShort: Word; // $83 $C0
-        RegArgShortOffset: Shortint; // -i8
-        RegShortJmp: Byte;
-        RegShortJmpOffset: Integer;
-        );
-      3: ( // add eax, -i32
-        RegAddArgLong: Byte; // $05
-        RegArgLongOffset: Longint; // -i32
-        RegLongJmp: Byte;
-        RegLongJmpOffset: Integer;
-        );
-  end;
-
-var
-  P                 : PEntry;
-begin
-  Result            := nil;
-  if Intf <> nil then
-  begin
-    P               := PEntry( Pointer( PByte( Pointer( Intf )^ ) + VmtOffset )^ );
-    if P <> nil then
-    begin
-      // stdcall, safecall, cdecl, pascal:
-      if P^.AddArgShort = $04244483 then
-        Result      := PByte( @P^.ShortJmpOffset ) + SizeOf( Integer ) + P^.ShortJmpOffset
-      else if P^.AddArgLong = $04244481 then
-        Result      := PByte( @P^.LongJmpOffset ) + SizeOf( Integer ) + P^.LongJmpOffset
-
-        // register:
-      else if P^.RegAddArgShort = $C083 then
-        Result      := PByte( @P^.RegShortJmpOffset ) + SizeOf( Integer ) + P^.RegShortJmpOffset
-      else if P^.RegAddArgLong = $05 then
-        Result      := PByte( @P^.RegLongJmpOffset ) + SizeOf( Integer ) + P^.RegLongJmpOffset
-          ;
-    end;
-  end;
-end;
-
-function GetQueryInterfaceImplFromDelphiInterface( const Intf: IInterface ): Pointer;
-begin
-  Result            := GetMethodImplFromDelphiInterface( Intf, 0 );
-end;
-
 const
   /// <summary>The RTL's object-cast interface ID; System.ObjCastGUID is implementation-private.</summary>
   cObjCastGUID      : TGUID = '{CEDF24DE-80A4-447D-8C75-EB871DC121FD}';
@@ -665,11 +587,6 @@ type
         AddArgLong: LongWord; // $81 $44 $24 $04
         ArgLongOffset: Longint; // -i32
         );
-      // abstract class
-      4: ( // push ebp; mov ebp, esp
-        PushEbp: Byte; // $55
-        MovEbpEsp: Word; // $8B $EC
-        );
   end;
 
 var
@@ -695,11 +612,10 @@ begin
     else if P^.AddEAXShort = $C083 then
       Result        := TObject( PAnsiChar( Intf ) + P^.ShortOffset )
     else if P^.AddEAXLong = $05 then
-      Result        := TObject( PAnsiChar( Intf ) + P^.LongOffset )
-
-      // abstract class (mostly a C++ class)
-    else if ( P^.PushEbp = $55 ) and ( p^.MovEbpEsp = $EC8B ) then
-      Result        := TObject( Intf );
+      Result        := TObject( PAnsiChar( Intf ) + P^.LongOffset );
+    // A QueryInterface that starts "push ebp; mov ebp, esp" is no thunk: the interface pointer was
+    // once returned as the object, which for a C++ object is not a TObject at all.  Such an
+    // interface now goes to the cast GUID below, which answers nil for anything but a Delphi object.
   end;
   if ( Result <> nil ) then
     Exit;
@@ -780,14 +696,6 @@ begin
     end;
   end;
   Result            := 0;
-end;
-
-function FindObjectField( Obj: TObject; const AClassName: string; FindLast: Boolean ): TObject;
-begin
-  var iOffset       := FindObjectFieldOffset( Obj, AClassName, FindLast );
-  if ( iOffset = 0 ) then
-    raise Exception.CreateFmt( '%s object field not found', [ AClassName ] );
-  Result            := TObject( PPointer( PByte( Obj ) + iOffset )^ );
 end;
 
 function MakeNotifyEvent( Data, Code: Pointer ): TNotifyEvent;
@@ -898,7 +806,7 @@ begin
   Result            := -1;
 end;
 
-function GetFileSize( const Filename: string ): Cardinal;
+function GetFileSizeByName( const Filename: string ): Int64;
 var
   Handle            : THandle;
   FindData          : TWin32FindData;
@@ -907,7 +815,7 @@ begin
   if Handle <> INVALID_HANDLE_VALUE then
   begin
     Winapi.Windows.FindClose( Handle );
-    Result          := FindData.nFileSizeLow;
+    Result          := Int64( FindData.nFileSizeHigh ) shl 32 or FindData.nFileSizeLow;
   end
   else
     Result          := 0;
@@ -1395,65 +1303,45 @@ end;
 {$ENDIF COMPILER9_UP}
 
 function ExpandDirMacros( const Path: string; Project: IOTAProject ): string;
-var
-  I                 : Integer;
-  Start, Len        : Integer;
-  NewS, S           : string;
 begin
-  if Project = nil then
-    Project         := GetActiveProject;
+  var oProject      := Project;
+  if oProject = nil then
+    oProject        := GetActiveProject;
 
-  Result            := Path;
-  Len               := Length( Result );
-  I                 := 1;
-  while I <= Len do
-  begin
-    if ( Result[ I ] = '$' ) and ( I < Len - 1 ) and ( Result[ I + 1 ] = '(' ) then
+  Result            := ExpandDirMacroText( Path,
+    function( const Name: string; out Value: string ): Boolean
     begin
-      Start         := I;
-      while ( I <= Len ) and ( Result[ I ] <> ')' ) do
-        Inc( I );
-      if I <= Len then
+      Result        := True;
+      // The project's own values first: a machine-wide PLATFORM or CONFIG variable ( some OEM
+      // images set PLATFORM ) must not decide which folders are searched.
+      if Name = 'PLATFORM' then
       begin
-        S           := AnsiUpperCase( Copy( Result, Start + 2, I - Start - 2 ) );
-
-        NewS        := GetEnvironmentVariable( S );
-        if NewS = '' then
-        begin
-          if ( S = 'BDS' ) or ( S = 'BCB' ) or ( S = 'DELPHI' ) then
-            NewS    := ExtractFileDir( AppDir )
-          else if S = 'BDSPROJECTSDIR' then
-            NewS    := GetBDSProjectsDir
-          else if S = 'PLATFORM' then
-          begin
-{$IF CompilerVersion >= 23.0} // XE2+
-            if Project <> nil then
-              NewS  := Project.CurrentPlatform
-            else
-              NewS  := cWin32Platform;
-{$IFEND}
-          end
-          else if S = 'CONFIG' then
-          begin
-{$IF CompilerVersion >= 23.0} // XE2+
-            if Project <> nil then
-              NewS  := Project.CurrentConfiguration
-            else
-              NewS  := 'Debug';
-{$IFEND}
-          end;
-          //else if S = 'BDSCOMMONDIR' then
-        end;
-
-        Delete( Result, Start, I - Start + 1 );
-        Insert( NewS, Result, Start );
-        Dec( I, Length( S ) + 3 );
-        Inc( I, Length( NewS ) );
-        Len         := Length( Result );
+        if oProject <> nil then
+          Value     := oProject.CurrentPlatform
+        else
+          Value     := cWin32Platform;
+        Exit;
       end;
-    end;
-    Inc( I );
-  end;
+      if Name = 'CONFIG' then
+      begin
+        if oProject <> nil then
+          Value     := oProject.CurrentConfiguration
+        else
+          Value     := 'Debug';
+        Exit;
+      end;
+
+      Value         := GetEnvironmentVariable( Name );
+      if Value <> '' then
+        Exit;
+
+      if ( Name = 'BDS' ) or ( Name = 'BCB' ) or ( Name = 'DELPHI' ) then
+        Value       := ExtractFileDir( AppDir )
+      else if Name = 'BDSPROJECTSDIR' then
+        Value       := GetBDSProjectsDir
+      else
+        Result      := False;
+    end );
 end;
 
 function ExpandMacros( const Expression: string; const MacroNameValue: array of string ): string;

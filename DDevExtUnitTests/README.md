@@ -32,11 +32,12 @@ VCL and the IDE so they can be tested outside it.
 | `TestInterceptDispatchDUnitX.pas` | `InterceptDispatch` - CompileInterceptor registry and dispatch | 14 |
 | `TestPluginConfigCoreDUnitX.pas` | `PluginConfigCore` - settings load retry, damaged-file classification, temporary names, the per-node merge of the settings file shared by both IDEs and which nodes really changed | 24 |
 | `TestFeatureSwitchesDUnitX.pas` | `FeatureSwitches` - `DDevExtensions.DisabledFeatures` parsing | 6 |
-| `TestIDEHashListsDUnitX.pas` | `IDEHashLists` - string hash lists (Win64 hashing) | 5 |
+| `TestIDEHashListsDUnitX.pas` | `IDEHashLists` - string hash lists (Win64 hashing), pool reuse after `Clear` | 6 |
 | `TestVersionInfoKeysDUnitX.pas` | `VersionInfoKeys` - `VerInfo_Keys` split and join, the project-relative icon path | 8 |
-| `TestSimpleXmlDocDUnitX.pas` | `SimpleXmlDoc` - load and save | 4 |
-| `TestFileWatcherDUnitX.pas` | `FileWatcher` - more than 62 folders, rename saves | 3 |
-| `TestHookingDUnitX.pas` | `Hooking` - prologue lengths, `CodeRestore`, full-replace hooks, patch bytes | 6 |
+| `TestSimpleXmlDocDUnitX.pas` | `SimpleXmlDoc` - load and save, an empty document, options | 6 |
+| `TestFileWatcherDUnitX.pas` | `FileWatcher` - more than 62 folders, rename saves, buffer overflow | 4 |
+| `TestHookingDUnitX.pas` | `Hooking` - prologue lengths, `CodeRestore`, full-replace hooks, patch bytes, pattern search, main-thread guard | 9 |
+| `TestDirMacrosDUnitX.pas` | `DirMacros` - `$(Name)` expansion; `FrmBase.IsSkippableDfmReadError` | 5 |
 | `TestTodoAggregatorCoreDUnitX.pas` | `TodoAggregatorCore` - TODO/FIXME tag recognition | 9 |
 | `TestDfmPasConsistencyCoreDUnitX.pas` | `DfmPasConsistencyCore` - DFM/PAS comparison | 12 |
 | `TestDependencyViewerCoreDUnitX.pas` | `DependencyViewerCore` - conditionals, cycles, depths, layer rules | 15 |
@@ -44,7 +45,7 @@ VCL and the IDE so they can be tested outside it.
 | `TestParallelBuildCoreDUnitX.pas` | `ParallelBuildCore` - `.dproj` resolution, build plan and schedule, command lines, EurekaLog rules | 44 |
 | `TestParallelBuildRunnerDUnitX.pas` | `ParallelBuildRunner` - real processes, co-ordinator, cancel | 29 |
 | `TestStartParameterClassesDUnitX.pas` | `StartParameterClasses` - `.params` file macros round-trip, resolved values stay current | 8 |
-| | **Total** | **617 on Win64 ( 2026-12-11 )** |
+| | **Total** | **629 on Win64 ( 2026-12-11 )** |
 
 Some of these units are not RTL-only cores (`VirtTreeHandler`, `FrmExcelExport`, `Hooking`, `ImportHooking`, `FileWatcher`):
 the fixtures test them in-process without the IDE.
@@ -192,7 +193,7 @@ This copies 5 production DFM files from `E:\DBiWorkflow Development` to `TestDat
 
 ## Test Results
 
-**✅ All 42 DFM-parser tests passing** (617 tests across the whole suite on Win64, all passing, 2026-12-11):
+**✅ All 42 DFM-parser tests passing** (629 tests across the whole suite on Win64, all passing, 2026-12-11):
 - Synthetic test cases covering all DFM features
 - Real-world production DFM files from DBiWorkflow (5 files, 67 KB total)
 

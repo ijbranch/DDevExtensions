@@ -42,6 +42,13 @@ type
     /// </summary>
     [ Test ]
     procedure TestBucketListAssign;
+    /// <summary>
+    /// Proves <c>TStringStringHash.Clear</c> rewinds its preallocated pool, so the next <c>Add</c>
+    /// reuses the first slot and lets go of the key that slot held.  Clear left the pool index
+    /// where it was: the pool was never used again and its old keys stayed referenced.
+    /// </summary>
+    [ Test ]
+    procedure TestStringStringHashClearReusesPool;
   end;
 
 implementation
@@ -133,6 +140,21 @@ begin
   finally
     oTarget.Free;
     oSource.Free;
+  end;
+end;
+
+procedure TTestIDEHashLists.TestStringStringHashClearReusesPool;
+begin
+  var sKey          := 'Key' + IntToStr( Length( ClassName ) ); // built at run time: reference counted
+  var oHash         := TStringStringHash.Create;
+  try
+    oHash.Add( sKey, 'one' );
+    Assert.AreEqual( 2, StringRefCount( sKey ), 'held by the variable and the pool slot' );
+    oHash.Clear;
+    oHash.Add( 'Other', 'two' );
+    Assert.AreEqual( 1, StringRefCount( sKey ), 'the reused slot must drop the old key' );
+  finally
+    oHash.Free;
   end;
 end;
 

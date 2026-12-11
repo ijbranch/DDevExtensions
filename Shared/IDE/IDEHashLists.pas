@@ -524,6 +524,7 @@ begin
     end;
   end;
   FCount            := 0;
+  FCacheIndex       := 0;
 end;
 
 function TStringStringHash.Add( const AItem: string; const AData: string ): string;

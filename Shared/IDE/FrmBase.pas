@@ -28,8 +28,10 @@ type
   TFormBase = class( TForm )
   private
     /// <summary>
-    /// TReader.OnError handler for this form's own resource: marks every error handled, so a
-    /// property the stream names but the class no longer has is skipped instead of aborting.
+    /// TReader.OnError handler for this form's own resource: a property this IDE's VCL does not
+    /// know, or a value it cannot take ( a form designed in a newer IDE ), is logged and skipped;
+    /// any other error is left to raise, so a broken form reaches EurekaLog instead of opening
+    /// half loaded.
     /// </summary>
     /// <param name="Reader">The reader reporting the error.</param>
     /// <param name="Message">Error text.</param>
@@ -67,10 +69,41 @@ var
   /// <summary>Auto-created singleton declared by the .dfm; not used directly.</summary>
   FormBase          : TFormBase;
 
+/// <summary>
+/// Whether a TReader error is the kind a form designed in a newer IDE produces in an older one:
+/// a property the class does not have, or a value the property cannot take.  Those are skipped;
+/// anything else ( a missing class, a damaged stream ) means the form is broken.
+/// </summary>
+/// <param name="Message">The error text TReader passes to OnError: for a property, the reason wrapped as
+/// 'Error reading Component.Property: reason' ( SPropertyException ), else the bare reason.</param>
+/// <returns>True when the error is safe to skip.</returns>
+function IsSkippableDfmReadError( const Message: string ): Boolean;
+
 implementation
 
 uses
-  HtHint;
+  System.RTLConsts, HtHint;
+
+function IsSkippableDfmReadError( const Message: string ): Boolean;
+begin
+  // TReader.ReadProperty wraps the reason as SPropertyException ( 'Error reading %s%s%s: %s' ) before
+  // OnError sees it: judge the reason after the last ': '.  A property path never holds ': '.
+  var sReason       := Message;
+  var iSep          := Message.LastIndexOf( ': ' );
+  if iSep >= 0 then
+    sReason         := Message.Substring( iSep + 2 );
+
+  if sReason = SInvalidPropertyValue then
+    Exit( True );
+  // SUnknownProperty is 'Property %s does not exist' ( or its translation ): match around the name.
+  var iName         := Pos( '%s', SUnknownProperty );
+  if iName = 0 then
+    Exit( False );
+  var sBefore       := Copy( SUnknownProperty, 1, iName - 1 );
+  var sAfter        := Copy( SUnknownProperty, iName + 2, MaxInt );
+  Result            := ( Length( sReason ) > Length( sBefore ) + Length( sAfter ) ) and
+    sReason.StartsWith( sBefore ) and sReason.EndsWith( sAfter );
+end;
 
 {$R *.dfm}
 
@@ -81,7 +114,9 @@ type
 
 procedure TFormBase.ReaderError( Reader: TReader; const Message: string; var Handled: Boolean );
 begin
-  Handled           := True;
+  Handled           := IsSkippableDfmReadError( Message );
+  if Handled then
+    OutputDebugString( PChar( 'DDevExtensions ' + ClassName + ': DFM entry skipped - ' + Message ) );
 end;
 
 procedure TFormBase.ReadState( Reader: TReader );

@@ -79,6 +79,7 @@ uses
   UnitVersionInfo in '..\..\..\Shared\IDE\UnitVersionInfo.pas',
   IDEUtils in '..\..\..\Shared\IDE\IDEUtils.pas',
   IDEHashLists in '..\..\..\Shared\IDE\IDEHashLists.pas',
+  DirMacros in '..\..\..\Shared\IDE\DirMacros.pas',
   VersionInfoKeys in '..\..\..\Shared\IDE\VersionInfoKeys.pas',
   Hooking in '..\..\..\Shared\Hooking.pas',
   FrmOptions in '..\..\..\Shared\IDE\Options\FrmOptions.pas' {FormOptions},

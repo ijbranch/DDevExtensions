@@ -1424,7 +1424,7 @@ begin
           if Supports( Group.Projects[ I ], IID_ProjectUpdater, Prj ) and ( Prj <> InstancePrj ) then
           begin
             PrjObj  := DelphiInterfaceToObject( Prj );
-            if PrjObj.InheritsFrom( PascalProjectUpdaterClass ) then // protect against new IDE code
+            if ( PrjObj <> nil ) and PrjObj.InheritsFrom( PascalProjectUpdaterClass ) then // protect against new IDE code
               TPascalProjectUpdater_GetFormList( PrjObj, List );
           end;
         end;

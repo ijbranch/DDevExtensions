@@ -382,8 +382,8 @@ type
 
 /// <summary>
 /// Expands <c>$(NAME)</c> macros in APath using AMacros (Name=Value,
-/// case-insensitive). An unknown macro is left intact and terminates the pass —
-/// deliberately unlike <c>IDEUtils.ExpandDirMacros</c>, which deletes it.
+/// case-insensitive). An unknown macro is left intact and terminates the pass
+/// ( <c>IDEUtils.ExpandDirMacros</c> has kept an unknown macro too since 3.26.41 ).
 /// Cycles are broken by AMaxDepth.
 /// </summary>
 /// <param name="APath">The text to expand.</param>

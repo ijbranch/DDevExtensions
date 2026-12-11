@@ -1003,6 +1003,8 @@ begin
     // IOTAEditWriter API and stays correct (only undo grouping / persistent-block
     // restoration is degraded on x64).
     EditWriter      := TEditWriter( DelphiInterfaceToObject( Writer ) );
+    if EditWriter = nil then
+      raise Exception.Create( 'EditBuffer is not a Delphi object' );
     if not EditWriter.ClassNameIs( 'TEditWriter' ) then
       raise Exception.CreateFmt( 'EditBuffer (%s) is not of type TEditWriter', [ EditWriter.ClassName ] );
     EkView          := EditWriter.EkView;

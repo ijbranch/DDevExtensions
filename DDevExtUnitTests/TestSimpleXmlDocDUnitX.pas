@@ -44,6 +44,18 @@ type
     /// <summary>Proves a failed save to a read-only target raises and leaves the original file intact.</summary>
     [ Test ]
     procedure TestSaveToReadOnlyKeepsOriginal;
+    /// <summary>
+    /// Proves a new document with no element answers nil for DocumentElement and Root.  Both
+    /// wrapped the missing node unchecked and raised an access violation.
+    /// </summary>
+    [ Test ]
+    procedure TestEmptyDocumentHasNoRoot;
+    /// <summary>
+    /// Proves Options reads back what was set.  GetOptions always answered an empty set, so a
+    /// caller could not see doNodeAutoCreate even after setting it.
+    /// </summary>
+    [ Test ]
+    procedure TestOptionsRoundTrip;
   end;
 
 implementation
@@ -141,6 +153,20 @@ begin
 
   Assert.AreEqual( cOriginal, TFile.ReadAllText( sFile, TEncoding.ASCII ) );
   Assert.AreEqual( 1, Length( TDirectory.GetFiles( FDir ) ), 'A temporary file was left behind' );
+end;
+
+procedure TTestSimpleXmlDoc.TestEmptyDocumentHasNoRoot;
+begin
+  var oDoc          := NewXmlDocument( );
+  Assert.IsNull( oDoc.DocumentElement, 'DocumentElement' );
+  Assert.IsNull( oDoc.Root, 'Root' );
+end;
+
+procedure TTestSimpleXmlDoc.TestOptionsRoundTrip;
+begin
+  var oDoc          := NewXmlDocument( );
+  oDoc.Options      := [ doNodeAutoCreate, doAttrNull ];
+  Assert.IsTrue( oDoc.Options = [ doNodeAutoCreate, doAttrNull ], 'Options did not read back' );
 end;
 
 initialization

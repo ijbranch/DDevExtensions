@@ -150,13 +150,6 @@ function InjectCode( DestProc, SourceProc: Pointer; Size: Cardinal ): Boolean;
 /// <param name="Proc">Possibly thunked address.</param>
 /// <returns>The resolved function address, or Proc if it is not a thunk.</returns>
 function GetActualAddr( Proc: Pointer ): Pointer; //inline;
-/// <summary>Patches the import address table of the module at Base so calls to FromProc go to ToProc.</summary>
-/// <param name="Base">Module base address.</param>
-/// <param name="ModuleName">Imported DLL name to match.</param>
-/// <param name="FromProc">Original imported function pointer.</param>
-/// <param name="ToProc">Replacement function pointer.</param>
-/// <returns>True when at least one IAT entry was patched.</returns>
-function ReplaceDllImport( Base: Pointer; const ModuleName: string; FromProc, ToProc: Pointer ): Boolean;
 /// <summary>Replaces every VMT slot of AClass that points at OldProc (or a thunk to it) with NewProc.</summary>
 /// <param name="AClass">Class whose VMT is patched.</param>
 /// <param name="OldProc">Original method address.</param>
@@ -240,7 +233,9 @@ function GetStartCodeSize( CodePtr: Pointer; RequiredSize: Integer; OffsetTable:
 /// <summary>Allocates an executable trampoline that calls the original prologue of Proc followed by a JMP back into Proc.</summary>
 /// <param name="Proc">Function whose original behaviour must remain callable.</param>
 /// <returns>Address of the generated trampoline.</returns>
-/// <exception cref="Exception">Raised when Proc is nil or its prologue cannot be relocated.</exception>
+/// <remarks>Main thread only: the trampoline block it carves from is shared and unlocked.</remarks>
+/// <exception cref="Exception">Raised when called from another thread, when Proc is nil, or when its prologue
+/// cannot be relocated.</exception>
 function CreateOrgCallMethodPtr( Proc: Pointer ): Pointer;
 /// <summary>Redirects OrgProc to NewProc and returns a trampoline that still invokes the original implementation.</summary>
 /// <remarks>
@@ -293,44 +288,6 @@ function ReplaceOpCodeByRelJump( FiveByteStart: PByte; JumpTarget: Pointer; Fill
 /// <param name="CallFunction">Target function.</param>
 /// <returns>True on success.</returns>
 function ReplaceInstructionByRelCall( IntructionStart: PByte; CallFunction: Pointer ): Boolean;
-
-type
-  /// <summary>
-  /// State stored by HookWinApiProc and consumed by UnhookWinApiProc. The Mode discriminator
-  /// records which patching strategy was used so the original code can be restored exactly.
-  /// </summary>
-  TWinApiHookInfo = record
-    /// <summary>Address of the WinAPI function (or import slot for Mode 100) that was patched.</summary>
-    WinApiProc: PByte;
-    case Mode: Byte of
-      /// <summary>Modes 1 and 2: original five-byte hot-patch prologue and short jump.</summary>
-      1, 2: ( Data: array[ 0..4 + 2 ] of Byte );
-      /// <summary>Modes 3 and 100: pointer to the trampoline returned by RedirectOrgCall or the saved IAT entry.</summary>
-      3, 100: ( OrgCall: Pointer );
-  end;
-
-/// <summary>Hooks AWinApiProc so that calls go to ANewProc, returning a callable pointer to the original implementation.</summary>
-/// <param name="AWinApiProc">WinAPI function to hook.</param>
-/// <param name="ANewProc">Replacement function.</param>
-/// <param name="AHookInfo">Receives state required to undo the hook.</param>
-/// <param name="AResolveImportAddr">When True, resolve indirect import thunks before patching.</param>
-/// <returns>Trampoline pointer for invoking the original function, or nil on failure (including
-/// a target that cannot be patched on Win64).</returns>
-function HookWinApiProc( AWinApiProc, ANewProc: Pointer; var AHookInfo: TWinApiHookInfo; AResolveImportAddr: Boolean = True ): Pointer; overload;
-/// <summary>Hooks AWinApiProc and writes the original-call pointer into the supplied untyped variable.</summary>
-/// <param name="AWinApiProc">WinAPI function to hook.</param>
-/// <param name="ANewProc">Replacement function.</param>
-/// <param name="AOrgCallProc">Untyped variable that receives a pointer to the original implementation.</param>
-/// <param name="AHookInfo">Receives state required to undo the hook.</param>
-/// <param name="AResolveImportAddr">When True, resolve indirect import thunks before patching.</param>
-/// <returns>True when the hook was installed; False when it could not be (on Win64 only an
-/// import-thunk target can be hooked).</returns>
-function HookWinApiProc( AWinApiProc, ANewProc: Pointer; var AOrgCallProc; var AHookInfo: TWinApiHookInfo; AResolveImportAddr: Boolean = True ): Boolean;
-  overload;
-/// <summary>Reverses a hook installed by HookWinApiProc using the captured AHookInfo.</summary>
-/// <param name="AHookInfo">State produced by HookWinApiProc.</param>
-/// <returns>True when the original code was restored.</returns>
-function UnhookWinApiProc( const AHookInfo: TWinApiHookInfo ): Boolean;
 
 implementation
 
@@ -466,96 +423,6 @@ begin
     if ( PAbsoluteIndirectJmp32( Result ).OpCode = $25FF ) then
       Result        := PAbsoluteIndirectJmp32( Result ).Addr^;
 {$ENDIF CPUX64}
-  end;
-end;
-
-function PeMapImgNtHeaders( const BaseAddress: Pointer ): PImageNtHeaders;
-begin
-  Result            := nil;
-  if IsBadReadPtr( BaseAddress, SizeOf( TImageDosHeader ) ) then
-    Exit;
-  if ( PImageDosHeader( BaseAddress )^.e_magic <> IMAGE_DOS_SIGNATURE ) or
-    ( PImageDosHeader( BaseAddress )^._lfanew = 0 ) then
-    Exit;
-  Result            := PImageNtHeaders( DWORD( BaseAddress ) + DWORD( PImageDosHeader( BaseAddress )^._lfanew ) );
-  if IsBadReadPtr( Result, SizeOf( TImageNtHeaders ) ) or
-    ( Result^.Signature <> IMAGE_NT_SIGNATURE ) then
-    Result          := nil
-end;
-
-type
-  TIIDUnion = record
-    case Integer of
-      0: ( Characteristics: DWORD );
-      1: ( OriginalFirstThunk: DWORD );
-  end;
-
-  PImageImportDescriptor = ^TImageImportDescriptor;
-  TImageImportDescriptor = record
-    Union: TIIDUnion;
-    TimeDateStamp: DWORD;
-    ForwarderChain: DWORD;
-    Name: DWORD;
-    FirstThunk: DWORD;
-  end;
-
-  PImageThunkData32 = ^TImageThunkData32;
-  TImageThunkData32 = record
-    case Integer of
-      0: ( ForwarderString: DWORD );
-      1: ( Function_: DWORD );
-      2: ( Ordinal: DWORD );
-      3: ( AddressOfData: DWORD );
-  end;
-
-function ReplaceDllImport( Base: Pointer; const ModuleName: string; FromProc, ToProc: Pointer ): Boolean;
-var
-  NtHeader          : PImageNtHeaders;
-  ImportDir         : TImageDataDirectory;
-  ImportDesc        : PImageImportDescriptor;
-  CurrName, RefName : PAnsiChar;
-  ImportEntry       : PImageThunkData32;
-  LastProtect, Dummy: Cardinal;
-  CurProcess        : DWORD;
-begin
-  Result            := False;
-  NtHeader          := PeMapImgNtHeaders( Base );
-  if ( NtHeader = nil ) or ( FromProc = nil ) then
-    Exit;
-  ImportDir         := NtHeader.OptionalHeader.DataDirectory[ IMAGE_DIRECTORY_ENTRY_IMPORT ];
-  if ImportDir.VirtualAddress = 0 then
-    Exit;
-  CurProcess        := GetCurrentProcess;
-  ImportDesc        := PImageImportDescriptor( DWORD( Base ) + ImportDir.VirtualAddress );
-  RefName           := PAnsiChar( {$IFDEF UNICODE}UTF8Encode{$ENDIF}( ModuleName ) );
-  while ImportDesc^.Name <> 0 do
-  begin
-    CurrName        := PAnsiChar( Base ) + ImportDesc^.Name;
-
-    // if lstrcmpiA(CurrName, RefName) = 0 then
-{$WARNINGS OFF}
-    if StrIComp( CurrName, RefName ) = 0 then
-{$WARNINGS ON}
-    begin
-      ImportEntry   := PImageThunkData32( PAnsiChar( Base ) + ImportDesc^.FirstThunk );
-      while ImportEntry^.Function_ <> 0 do
-      begin
-        if Pointer( ImportEntry^.Function_ ) = FromProc then
-        begin
-          if VirtualProtectEx( CurProcess, @ImportEntry^.Function_, SizeOf( ToProc ), PAGE_READWRITE, @LastProtect ) then
-          begin
-            ImportEntry^.Function_ := Cardinal( ToProc );
-
-            // According to Platform SDK documentation, the last parameter
-            // has to be (point to) a valid variable
-            VirtualProtectEx( CurProcess, @ImportEntry^.Function_, SizeOf( ToProc ), LastProtect, Dummy );
-            Result  := True;
-          end;
-        end;
-        Inc( ImportEntry );
-      end;
-    end;
-    Inc( ImportDesc );
   end;
 end;
 
@@ -891,7 +758,7 @@ begin
   Result            := True;
 end;
 
-function FindPtr( P: PByte; RegionSize: Integer; Bytes: PSmallInt; BytesLen: Integer ): Pointer;
+function FindPtr( P: PByte; RegionSize: NativeInt; Bytes: PSmallInt; BytesLen: Integer ): Pointer;
 var
   FirstByte         : Byte;
 begin
@@ -958,19 +825,25 @@ begin
       AllocBase     := MemInfo.AllocationBase;
       repeat
         P           := Address;
+        // RegionSize counts from BaseAddress; the first region is entered at Start, part-way in.
+        var iAvailable: NativeInt := PAnsiChar( MemInfo.BaseAddress ) + MemInfo.RegionSize - P;
         if MemInfo.Protect and $000000F0 <> 0 then // PAGE_EXECUTE | ...
         begin
-          if ( MaxOffset > 0 ) and ( PAnsiChar( Start ) + MaxOffset < P + MemInfo.RegionSize ) then
-            MemInfo.RegionSize := PAnsiChar( Start ) + MaxOffset - P;
+          // A match must fit in the region: its tail would otherwise be read from the next one.
+          var iScan : NativeInt := iAvailable - ( BytesLen - StartOffset - 1 );
+          // MaxOffset limits where a match starts, as before; its tail may run past it.
+          if ( MaxOffset > 0 ) and ( PAnsiChar( Start ) + MaxOffset < P + iScan ) then
+            iScan   := PAnsiChar( Start ) + MaxOffset - P;
 
-          Result    := FindPtr( PByte( P ), MemInfo.RegionSize, @Bytes[ StartOffset ], BytesLen - StartOffset );
+          if iScan > 0 then
+            Result  := FindPtr( PByte( P ), iScan, @Bytes[ StartOffset ], BytesLen - StartOffset );
           if Result <> nil then
           begin
             Result  := PAnsiChar( Result ) - StartOffset;
             Exit;
           end;
         end;
-        Inc( Address, MemInfo.RegionSize );
+        Inc( Address, iAvailable );
         { Cancel if we exceed the allowed offset }
         if ( MaxOffset > 0 ) and ( PAnsiChar( Address ) >= PAnsiChar( Start ) + MaxOffset ) then
           Exit;
@@ -1176,7 +1049,7 @@ begin
         case Code[ 1 ] of
           $FF:
             case Code[ 2 ] of
-              $15: Size := 2 + 4; // call dword ptr fs:[DwordConst]
+              $15: Size := 3 + 4; // call dword ptr fs:[DwordConst]: prefix, opcode, ModRM, disp32
             end;
         end;
       $68: Size     := 1 + 4; // push DwordConst
@@ -1454,7 +1327,6 @@ end;
 var
   OrgCallBlock      : PByte;
   OrgCallBlockOffset: Integer;
-  //OrgCallBlockCritSect: TRTLCriticalSection;
 
 function CreateOrgCallMethodPtr( Proc: Pointer ): Pointer;
 const
@@ -1467,6 +1339,9 @@ var
   OffsetTable       : TOffsetTable;
   RelPos            : Integer;
 begin
+  // OrgCallBlock and OrgCallBlockOffset are unlocked: two threads would be handed the same bytes.
+  if GetCurrentThreadId <> MainThreadID then
+    raise Exception.Create( 'CreateOrgCallMethodPtr called outside the main thread' );
   if Proc = nil then
     raise Exception.Create( 'CreateOrgCallMethodPtr called with nil' );
 
@@ -1482,7 +1357,6 @@ begin
   // alignment for the next OrgCallMethodPtr (filled with "INT 3")
   FullCodeSize      := ( ( CodeSize + 1 ) + 3 ) and not $3;
 
-  //EnterCriticalSection(OrgCallBlockCritSect);
   if ( OrgCallBlock = nil ) or ( OrgCallBlockOffset + FullCodeSize > BlockSize ) then
   begin
     // Append the next block, if possible.
@@ -1506,7 +1380,6 @@ begin
   P                 := PByte( PAnsiChar( OrgCallBlock ) + OrgCallBlockOffset );
 {$IFEND}
   Inc( OrgCallBlockOffset, FullCodeSize );
-  //LeaveCriticalSection(OrgCallBlockCritSect);
 
   // Adjust the relative address to the new code position
   Move( Proc^, P^, StartCodeSize );
@@ -1707,164 +1580,6 @@ begin
   end
   else
     Result          := False;
-end;
-
-function HookWinApiProc( AWinApiProc, ANewProc: Pointer; var AHookInfo: TWinApiHookInfo; AResolveImportAddr: Boolean ): Pointer;
-begin
-  if not HookWinApiProc( AWinApiProc, ANewProc, Result, AHookInfo, AResolveImportAddr ) then
-    Result          := nil;
-end;
-
-function HookWinApiProc( AWinApiProc, ANewProc: Pointer; var AOrgCallProc; var AHookInfo: TWinApiHookInfo; AResolveImportAddr: Boolean ): Boolean;
-type
-  PWinApiJmpCode = ^TWinApiJmpCode;
-  TWinApiJmpCode = packed record
-    Jump: packed record
-      Jmp: Byte;
-      Offset: Integer;
-    end;
-    JmpM5: Word;
-  end;
-
-var
-  P                 : Pointer;
-{$IFDEF CPUX64}
-  PP                : PPointer;
-  OldProtect        : DWORD;
-{$ELSE}
-  n                 : SIZE_T;
-  JmpCode           : TWinApiJmpCode;
-{$ENDIF CPUX64}
-begin
-  Pointer( AOrgCallProc ) := nil;
-  FillChar( AHookInfo, SizeOf( AHookInfo ), 0 );
-  Result            := False;
-  if ( AWinApiProc = nil ) or ( ANewProc = nil ) then
-    Exit;
-  if AResolveImportAddr then
-    AWinApiProc     := GetActualAddr( AWinApiProc );
-
-  AHookInfo.WinApiProc := AWinApiProc;
-
-{$IFDEF CPUX64}
-  if ( Word( AWinApiProc^ ) = $25FF ) then // "FF 25 jmp [rel dword]"
-  begin
-    //PP^ <= GetActualAddr(AWinApiProc);
-    PP                  := PPointer( PByte( @PAbsoluteIndirectJmp64( AWinApiProc ).OpCode ) + SizeOf( TAbsoluteIndirectJmp64 ) +
-      PAbsoluteIndirectJmp64( AWinApiProc ).Rel );
-    // Set OrgCallProc before changing the code so that concurrent threads can call the hook that can call the org function
-    Pointer( AOrgCallProc ) := PP^;
-
-    // Replace the target address by ANewProc.
-    // WriteProcessMemory somehow fails: WriteProcessMemory(GetCurrentProcess, PP, @ANewProc, SizeOf(Pointer), n)
-    if not VirtualProtect( PP, SizeOf( Pointer ), PAGE_READWRITE, @OldProtect ) then
-      RaiseLastOSError;
-    try
-      PP^           := ANewProc;
-    finally
-      VirtualProtect( PP, SizeOf( Pointer ), OldProtect, @OldProtect );
-    end;
-    AHookInfo.Mode  := 100;
-    AHookInfo.OrgCall := Pointer( AOrgCallProc );
-    // Use the WinApiProc field for the import table address that we patch
-    AHookInfo.WinApiProc := PByte( PP );
-  end
-{$ELSE}
-  if Word( AWinApiProc^ ) = $FF8B then // "8B FF  mov edi,edi"
-  begin
-    AHookInfo.Mode  := 1;
-    Move( Pointer( PByte( AWinApiProc ) - 5 )^, AHookInfo.Data[ 0 ], SizeOf( JmpCode ) );
-
-    JmpCode.Jump.Jmp := $E9; // jmp dword-const
-    JmpCode.Jump.Offset := PByte( ANewProc ) - ( ( PByte( AWinApiProc ) - 5 ) + 5 );
-    JmpCode.JmpM5   := $F9EB; // jmp $-5
-
-    // Set OrgCallProc before changing the code so that concurrent threads can call the hook that can call the org function
-    Pointer( AOrgCallProc ) := PByte( AWinApiProc ) + 2;
-    if not WriteProcessMemory( GetCurrentProcess, PByte( AWinApiProc ) - 5, @JmpCode, SizeOf( JmpCode ), n ) then
-    begin
-      Pointer( AOrgCallProc ) := nil;
-      RaiseLastOSError;
-    end;
-  end
-  else if ( Word( AWinApiProc^ ) = $F9EB ) and // "EB F9  jmp $-5"
-    ( PByte( PByte( AWinApiProc ) - 5 )^ = $E9 ) then // "jmp dword-const"
-  begin
-    // already patched
-    P               := GetCallTargetAddress( PByte( AWinApiProc ) - 5 );
-    Pointer( AOrgCallProc ) := P;
-
-    AHookInfo.Mode  := 2;
-    Move( Pointer( PByte( AWinApiProc ) - 5 )^, AHookInfo.Data[ 0 ], SizeOf( JmpCode.Jump ) );
-
-    {Pointer(AOrgCallProc) :=} ReplaceRelCallOffset( PByte( AWinApiProc ) - 5, ANewProc );
-  end
-{$ENDIF CPUX64}
-  else
-  begin
-    // unknown patch type
-    P               := RedirectOrgCall( AWinApiProc, ANewProc );
-    if ( P = nil ) then
-    begin
-      // RedirectOrgCall cannot patch on Win64: report failure instead of a hook that is not there.
-      FillChar( AHookInfo, SizeOf( AHookInfo ), 0 );
-      Exit;
-    end;
-    Pointer( AOrgCallProc ) := P;
-
-    AHookInfo.Mode  := 3;
-    AHookInfo.OrgCall := P;
-
-    {
-      14 bytes x64 jump trampoline: must also detect such code to not destroy the QWORD after the jump if hooking a hooked function
-        jmp [rel 0]
-        dd 0, 0
-
-      16 bytes x64 jump trampoline: better for other detour software, no defect disassembling but we still need to detect the "dd 0, 0" version
-        jmp [rel 2]
-        mov rax, qword-const
-    }
-
-  end;
-  Result            := True;
-end;
-
-function UnhookWinApiProc( const AHookInfo: TWinApiHookInfo ): Boolean;
-var
-{$IFDEF CPUX64}
-  OldProtect        : DWORD;
-{$ELSE}
-  n                 : SIZE_T;
-{$ENDIF CPUX64}
-begin
-  Result            := False;
-  if ( AHookInfo.WinApiProc <> nil ) and ( AHookInfo.Mode in [ 1..3, 100 ] ) then
-  begin
-    case AHookInfo.Mode of
-{$IFDEF CPUX64}
-      100:
-        begin
-          Result    := VirtualProtect( AHookInfo.WinApiProc, SizeOf( Pointer ), PAGE_READWRITE, @OldProtect );
-          if Result then
-          begin
-            try
-              PPointer( AHookInfo.WinApiProc )^ := AHookInfo.OrgCall;
-            finally
-              VirtualProtect( AHookInfo.WinApiProc, SizeOf( Pointer ), OldProtect, @OldProtect );
-            end;
-          end;
-        end;
-{$ELSE}
-      1: Result     := WriteProcessMemory( GetCurrentProcess, AHookInfo.WinApiProc - 5, @AHookInfo.Data[ 0 ], 5 + 2, n );
-      2: Result     := WriteProcessMemory( GetCurrentProcess, AHookInfo.WinApiProc - 5, @AHookInfo.Data[ 0 ], 5, n );
-{$ENDIF CPUX64}
-      3:
-        begin
-          RestoreOrgCall( AHookInfo.WinApiProc, AHookInfo.OrgCall );
-          Result    := True;
-        end;
-    end;
-  end;
 end;
 
 end.

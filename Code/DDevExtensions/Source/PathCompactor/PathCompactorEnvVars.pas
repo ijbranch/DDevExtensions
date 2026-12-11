@@ -158,7 +158,8 @@ procedure BuildMacroTable( AList: TStrings; const ABaseRegistryKey, APlatformNam
 /// </summary>
 /// <param name="AList">Receives the names; cleared first.</param>
 /// <remarks>
-/// <c>IDEUtils.ExpandDirMacros</c> consults the process environment first, so
+/// <c>IDEUtils.ExpandDirMacros</c> consults the process environment before its
+/// built-ins ( only PLATFORM and CONFIG come from the project first ), so
 /// shadowing one of its names would break path resolution well beyond this
 /// feature.
 /// </remarks>

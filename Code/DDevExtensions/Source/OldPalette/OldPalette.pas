@@ -615,7 +615,11 @@ begin
         PalItem     := PalGroupItems.Items[ I ];
         if PalItem.InterfaceData <> nil then
         begin
-          S         := DelphiInterfaceToObject( PalItem.InterfaceData ).ClassName;
+          var oItem := DelphiInterfaceToObject( PalItem.InterfaceData ); // nil when not a Delphi object
+          if oItem <> nil then
+            S       := oItem.ClassName
+          else
+            S       := '';
           if ( S = 'TComponentPalettePageItem' ) or ( S = 'TFamePalettePageItem' ) then
           begin
             FIsFormDesigner := True;

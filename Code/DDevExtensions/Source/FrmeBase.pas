@@ -46,7 +46,10 @@ type
     /// <summary>Page caption label.</summary>
     lblCaption: TLabel;
   private
-    /// <summary>Reader error handler: skips the offending DFM entry and logs it, instead of failing the page.</summary>
+    /// <summary>
+    /// Reader error handler: a newer IDE's property or value is logged and skipped
+    /// ( FrmBase.IsSkippableDfmReadError ); any other error is left to raise.
+    /// </summary>
     /// <param name="Reader">The reader streaming this frame.</param>
     /// <param name="Message">The reader's error message.</param>
     /// <param name="Handled">Set to True to carry on reading.</param>
@@ -72,14 +75,19 @@ type
 
 implementation
 
+uses
+  FrmBase;
+
 {$R *.dfm}
 
 { TFrameBase }
 
 procedure TFrameBase.ReaderError( Reader: TReader; const Message: string; var Handled: Boolean );
 begin
-  OutputDebugString( PChar( 'DDevExtensions ' + ClassName + ': DFM entry skipped - ' + Message ) );
-  Handled           := True;
+  // Only a newer IDE's property or value is skipped: anything else is left to raise ( see FrmBase ).
+  Handled           := IsSkippableDfmReadError( Message );
+  if Handled then
+    OutputDebugString( PChar( 'DDevExtensions ' + ClassName + ': DFM entry skipped - ' + Message ) );
 end;
 
 procedure TFrameBase.ReadState( Reader: TReader );

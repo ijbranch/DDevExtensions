@@ -141,11 +141,10 @@ begin
         SplitPaths( oRawDirs, VarToStr( oOptions.Values[ 'UnitDir' ] ), True );
         for var sRaw in oRawDirs do
         begin
-          // ExpandDirMacros deletes a macro it cannot resolve, which turns $(UNSET)\Src into the
-          // drive-rooted \Src: skip such an entry rather than search a folder the project never named.
+          // ExpandDirMacros leaves a macro it cannot resolve as written: skip such an entry rather
+          // than search a folder the project never named.
           var sDir  := Trim( ExpandDirMacros( sRaw, Project ) );
-          if ( sDir = '' ) or ( ( Pos( '$(', sRaw ) > 0 ) and sDir.StartsWith( PathDelim ) and
-            not sDir.StartsWith( PathDelim + PathDelim ) ) then
+          if ( sDir = '' ) or ( Pos( '$(', sDir ) > 0 ) then
             Continue;
           oSearchDirs.Add( TUnitExportsDatabase.ResolveDirectory( sDir, sProjectDir ) );
         end;

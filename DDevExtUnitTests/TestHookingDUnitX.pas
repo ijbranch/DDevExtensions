@@ -50,12 +50,32 @@ type
     /// </summary>
     [ Test ]
     procedure TestFullReplaceHookBytes;
+    /// <summary>
+    /// Proves <c>call dword ptr fs:[disp32]</c> ( 64 FF 15 disp32 ) is measured as 7 bytes.  It was
+    /// counted as 6, one short, so a trampoline copied a split instruction.
+    /// </summary>
+    [ Test ]
+    procedure TestFsCallLength;
+    /// <summary>
+    /// Proves FindMethodPtr, started part-way into an executable region, scans only what is left
+    /// of it, tries no match whose tail would leave the region, and goes on to the next executable
+    /// region.  It used the whole region's size from the start address, so it read into the
+    /// inaccessible page beyond, raised, and found nothing.
+    /// </summary>
+    [ Test ]
+    procedure TestFindMethodPtrStartsInsideRegion;
+    /// <summary>
+    /// Proves CreateOrgCallMethodPtr refuses a call from a worker thread: the trampoline block it
+    /// carves from is unlocked, so two threads could be handed the same bytes.
+    /// </summary>
+    [ Test ]
+    procedure TestCreateOrgCallMethodPtrRefusesWorkerThread;
   end;
 
 implementation
 
 uses
-  System.SysUtils, Hooking;
+  Winapi.Windows, System.SysUtils, System.Classes, Hooking;
 
 {$O-} // keep the hook targets as real, separate functions of comfortable length
 
@@ -185,6 +205,59 @@ begin
     RemoveFullReplaceHook( rHook );
   end;
   Assert.IsTrue( CompareMem( @TargetFunction, @aOriginal[ 0 ], cPatchSize ), 'Removal did not restore the original bytes' );
+end;
+
+procedure TTestHooking.TestFsCallLength;
+begin
+  Assert.AreEqual( 7, FirstInstructionLength( [ $64, $FF, $15, $00, $00, $00, $00 ] ), 'call dword ptr fs:[0]' );
+end;
+
+procedure TTestHooking.TestFindMethodPtrStartsInsideRegion;
+const
+  cPage             = 4096;
+  cPattern          : array[ 0..4 ] of Byte = ( $12, $34, $56, $78, $9A );
+begin
+  // Three pages of one allocation: executable, inaccessible, executable with the pattern.
+  var pBase         := PByte( VirtualAlloc( nil, 3 * cPage, MEM_RESERVE or MEM_COMMIT, PAGE_READWRITE ) );
+  Assert.IsNotNull( pBase, 'VirtualAlloc' );
+  try
+    Move( cPattern[ 0 ], ( pBase + 2 * cPage + 10 )^, Length( cPattern ) );
+    // The pattern's first byte as the first page's last: a match tried there runs into page two.
+    ( pBase + cPage - 1 )^ := cPattern[ 0 ];
+    var iOld        : DWORD;
+    Assert.IsTrue( VirtualProtect( pBase, cPage, PAGE_EXECUTE_READ, iOld ), 'protect page 1' );
+    Assert.IsTrue( VirtualProtect( pBase + cPage, cPage, PAGE_NOACCESS, iOld ), 'protect page 2' );
+    Assert.IsTrue( VirtualProtect( pBase + 2 * cPage, cPage, PAGE_EXECUTE_READ, iOld ), 'protect page 3' );
+
+    var pFound      := FindMethodPtr( pBase + 100, [ $12, $34, $56, $78, $9A ] );
+    Assert.AreEqual( NativeUInt( pBase + 2 * cPage + 10 ), NativeUInt( pFound ), 'pattern in the third page' );
+  finally
+    VirtualFree( pBase, 0, MEM_RELEASE );
+  end;
+end;
+
+procedure TTestHooking.TestCreateOrgCallMethodPtrRefusesWorkerThread;
+begin
+  var sMessage      := '';
+  var oThread       := TThread.CreateAnonymousThread(
+    procedure
+    begin
+      try
+        CreateOrgCallMethodPtr( @TargetFunction );
+        sMessage    := 'no exception';
+      except
+        on E: Exception do
+          sMessage  := E.Message;
+      end;
+    end );
+  oThread.FreeOnTerminate := False;
+  try
+    oThread.Start;
+    oThread.WaitFor;
+  finally
+    oThread.Free;
+  end;
+  Assert.Contains( sMessage, 'main thread' );
 end;
 
 initialization

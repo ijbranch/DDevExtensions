@@ -46,6 +46,8 @@ type
     FDirectories: TDictionary<string, Integer>; // path -> ref count
     /// <summary>Callback invoked on the main thread when a watched file changes.</summary>
     FOnFileChanged: TFileChangeEvent;
+    /// <summary>Callback invoked on the main thread when a directory's changes overflowed the buffer.</summary>
+    FOnOverflow: TFileChangeEvent;
     /// <summary>Critical section guarding FDirectories.</summary>
     FLock: TRTLCriticalSection;
     /// <summary>I/O completion port shared with the worker: directory reads complete here, and stop / update requests are posted here.</summary>
@@ -77,6 +79,12 @@ type
 
     /// <summary>Event invoked on the main thread whenever a modification notification is received for a watched file.</summary>
     property OnFileChanged: TFileChangeEvent read FOnFileChanged write FOnFileChanged;
+    /// <summary>
+    /// Event invoked on the main thread, with the directory ( trailing separator included ), when
+    /// more changes arrived there than the notification buffer holds.  Windows then reports none
+    /// of them, so any file in that directory may have changed.
+    /// </summary>
+    property OnOverflow: TFileChangeEvent read FOnOverflow write FOnOverflow;
   end;
 
 implementation
@@ -120,6 +128,7 @@ type
     function CleanupWatches( Watches: TList<PDirectoryWatch> ): Boolean;
     procedure ProcessNotifications( Watch: PDirectoryWatch );
     procedure NotifyFileChanged( const FileName: string );
+    procedure NotifyOverflow( const Directory: string );
 
     function BeginRead( Watch: PDirectoryWatch ): Boolean;
   protected
@@ -270,6 +279,14 @@ begin
   FWatchThread.WaitFor;
   FreeAndNil( FWatchThread );
 
+  { A worker that saw Terminated before it dequeued the stop request leaves it in the port, where
+    it would stop the next worker at once.  Nothing else reads the port now: empty it. }
+  var iBytes        : DWORD;
+  var iKey          : ULONG_PTR;
+  var pOverlapped   : POverlapped;
+  while GetQueuedCompletionStatus( FPort, iBytes, iKey, pOverlapped, 0 ) or ( pOverlapped <> nil ) do
+    ;
+
 end;
 
 { TWatchThread }
@@ -321,7 +338,12 @@ begin
 
         var Watch   := PDirectoryWatch( Key );
         Watch.Pending := False;
-        if bOk and ( BytesTransferred > 0 ) then
+        { A read that completes with no records means more changes arrived than the buffer holds,
+          and Windows reports none of them ( proved by TestReportsOverflow ): anything in this
+          folder may have changed. }
+        if bOk and ( BytesTransferred = 0 ) then
+          NotifyOverflow( Watch.Path )
+        else if bOk then
           ProcessNotifications( Watch );
 
         { Re-issue the read.  A read that failed ( the folder was deleted or became inaccessible )
@@ -407,8 +429,13 @@ begin
     if Watch.Pending then
     begin
       CancelIoEx( Watch.Handle, @Watch.Overlapped );
-      if GetOverlappedResult( Watch.Handle, Watch.Overlapped, BytesTransferred, True ) and ( BytesTransferred > 0 ) then
-        ProcessNotifications( Watch );
+      if GetOverlappedResult( Watch.Handle, Watch.Overlapped, BytesTransferred, True ) then
+      begin
+        if BytesTransferred > 0 then
+          ProcessNotifications( Watch )
+        else
+          NotifyOverflow( Watch.Path ); { completed with nothing before the cancel: an overflow }
+      end;
       Inc( iOutstanding ); { its completion packet is still to be dequeued }
     end;
     CloseHandle( Watch.Handle );
@@ -511,6 +538,21 @@ begin
       Break;
     Inc( Offset, Info.NextEntryOffset );
   until False;
+
+end;
+
+procedure TWatchThread.NotifyOverflow( const Directory: string );
+begin
+
+  var CapturedDir   := Directory;
+  var CapturedOwner := FOwner;
+  TThread.Queue( Self,
+    procedure
+    begin
+      if Assigned( CapturedOwner.OnOverflow ) then
+        CapturedOwner.OnOverflow( CapturedDir );
+    end
+    );
 
 end;
 

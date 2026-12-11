@@ -71,16 +71,16 @@ type
     /// <param name="Value">New XML version string.</param>
     procedure SetVersion( const Value: string );
     /// <summary>IXmlDocument: returns the document element.</summary>
-    /// <returns>A wrapper for the root element.</returns>
+    /// <returns>A wrapper for the root element, or nil when the document has none.</returns>
     function GetDocumentElement: IXmlNode;
     /// <summary>IXmlDocument: replaces the document element.</summary>
     /// <param name="Value">New root element; nil removes it.</param>
     procedure SetDocumentElement( Value: IXmlNode );
     /// <summary>IXmlDocument: returns the synthetic root node.</summary>
-    /// <returns>A wrapper for the document element.</returns>
+    /// <returns>A wrapper for the document element, or nil when the document has none.</returns>
     function GetRoot: IXmlNode;
     /// <summary>IXmlDocument: returns the active document options.</summary>
-    /// <returns>Always an empty set.</returns>
+    /// <returns>The options of the underlying document, as SetOptions stored them.</returns>
     function GetOptions: TXmlDocOptions;
     /// <summary>IXmlDocument: sets the active document options.</summary>
     /// <param name="Value">New document options.</param>
@@ -615,11 +615,14 @@ end;
 
 function TXmlDocument.GetOptions: TXmlDocOptions;
 begin
-  Result            := [ ];
+  Result            := TXmlDocOptions( FXml.Options );
 end;
 
 function TXmlDocument.GetRoot: IXmlNode;
 begin
+  // A new or empty document has no element: TXmlNode.Create dereferences the node it is given.
+  if FXml.DocumentElement = nil then
+    Exit( nil );
   Result            := TXmlNode.Create( FXml.DocumentElement );
 end;
 

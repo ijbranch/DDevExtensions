@@ -229,10 +229,6 @@ function PeMapImgSections( NtHeaders: PImageNtHeaders ): PImageSectionHeader;
 /// <returns>The matching section header, or nil when there is none or NtHeaders is nil.</returns>
 function PeMapImgFindSection( NtHeaders: PImageNtHeaders;
   const SectionName: string ): PImageSectionHeader;
-/// <summary>Builds a deduplicated TStringList containing the names of every imported DLL (regular and delay-loaded).</summary>
-/// <param name="MappedAddress">Base address of the mapped PE image.</param>
-/// <returns>Owned TStringList instance; the caller must free it.</returns>
-function CreateImportLibraryList( MappedAddress: PAnsiChar ): TStrings;
 
 implementation
 
@@ -731,55 +727,6 @@ begin
   end
   else
     Result          := nil;
-end;
-
-function CreateImportLibraryList( MappedAddress: PAnsiChar ): TStrings;
-var
-  ImportDesc        : PImageImportDescriptor;
-  DelayImportDesc   : PImgDelayDescr;
-  S                 : string;
-  HashTable         : TStringHash;
-begin
-  HashTable         := TStringHash.Create;
-  Result            := TStringList.Create;
-  try
-    ImportDesc      := DirectoryEntryToData( MappedAddress, IMAGE_DIRECTORY_ENTRY_IMPORT );
-    if ImportDesc <> nil then
-      while ImportDesc^.Name <> 0 do
-      begin
-        S           := {$IFDEF UNICODE}UTF8ToString{$ENDIF}( PAnsiChar( RvaToVa( MappedAddress, ImportDesc^.Name ) ) );
-        if ( S <> '' ) then
-        begin
-          if HashTable.ValueOf( S ) = -1 then
-          begin
-            HashTable.Add( S, 1 );
-            Result.Add( S );
-          end;
-        end;
-        Inc( ImportDesc );
-      end;
-    DelayImportDesc := DirectoryEntryToData( MappedAddress, IMAGE_DIRECTORY_ENTRY_DELAY_IMPORT );
-    if DelayImportDesc <> nil then
-    begin
-      while DelayImportDesc^.szName <> 0 do
-      begin
-        S           := {$IFDEF UNICODE}UTF8ToString{$ENDIF}( PAnsiChar( RvaToVaEx( MappedAddress, DelayImportDesc^.szName ) ) );
-        if ( S <> '' ) then
-        begin
-          if HashTable.ValueOf( S ) = -1 then
-          begin
-            HashTable.Add( S, 1 );
-            Result.Add( S );
-          end;
-        end;
-        Inc( DelayImportDesc );
-      end;
-    end;
-  except
-    HashTable.Free;
-    Result.Free;
-    raise;
-  end;
 end;
 
 end.
