@@ -112,6 +112,32 @@ var
   MenuItemOptions   : TMenuItem;
   MenuItemAbout     : TMenuItem;
 
+type
+  /// <summary>
+  /// Clears <see cref="DDevExtensionsMenu"/> when the submenu is destroyed by anyone but <c>UninstallHooks</c>.  It sits
+  /// in the IDE's Tools menu, and a 32-bit IDE close showed it already freed when <c>UninstallHooks</c> freed it again
+  /// ( "Invalid pointer operation"; the dump put the fault in the submenu's own <c>FreeInstance</c> ).
+  /// </summary>
+  TMenuFreeWatcher = class( TComponent )
+  protected
+    /// <summary>Clears the global when the submenu goes.</summary>
+    /// <param name="AComponent">The component being removed or inserted.</param>
+    /// <param name="Operation">Whether it is being removed or inserted.</param>
+    procedure Notification( AComponent: TComponent; Operation: TOperation ); override;
+  end;
+
+var
+  MenuFreeWatcher   : TMenuFreeWatcher;
+  /// <summary>Set once <c>IDELoaded</c> has run: the submenu global cannot say so, the watcher clears it.</summary>
+  IDELoadedDone     : Boolean;
+
+procedure TMenuFreeWatcher.Notification( AComponent: TComponent; Operation: TOperation );
+begin
+  inherited Notification( AComponent, Operation );
+  if ( Operation = opRemove ) and ( AComponent = DDevExtensionsMenu ) then
+    DDevExtensionsMenu := nil;
+end;
+
 procedure RegisterExpertLoader( Proc: TLateLoaderProc );
 begin
   if not Assigned( ExpertLoaderList ) then
@@ -322,13 +348,18 @@ var
 begin
   // IDELoaded is reached from the splash poll timer; run it exactly once.  Otherwise
   // the submenu and every late loader (notifiers, hooks) would be created twice and
-  // the previous DDevExtensionsMenu would leak.
-  if Assigned( DDevExtensionsMenu ) then
+  // the previous DDevExtensionsMenu would leak.  A flag, not the submenu: MenuFreeWatcher clears that when the
+  // submenu is freed by anyone else.
+  if IDELoadedDone then
     Exit;
+  IDELoadedDone     := True;
 
   // Create main DDevExtensions submenu
   DDevExtensionsMenu := TMenuItem.Create( nil );
   DDevExtensionsMenu.Caption := 'DDevExtensions';
+  if MenuFreeWatcher = nil then
+    MenuFreeWatcher := TMenuFreeWatcher.Create( nil );
+  DDevExtensionsMenu.FreeNotification( MenuFreeWatcher );
 
   // Create Options... menu item as first child
   MenuItemOptions   := TMenuItem.Create( DDevExtensionsMenu );
@@ -555,7 +586,9 @@ begin
 
     FiniComponentManager;
 
+    // Nil already when the IDE freed the submenu first ( MenuFreeWatcher )
     FreeAndNil( DDevExtensionsMenu );
+    FreeAndNil( MenuFreeWatcher );
     FreeAndNil( DataModuleImages );
   end;
 end;
