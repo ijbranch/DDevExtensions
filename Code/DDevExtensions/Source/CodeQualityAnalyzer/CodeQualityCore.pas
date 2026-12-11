@@ -189,6 +189,7 @@ type
     ExceptStartLine: Integer;
     ExceptHasStatements: Boolean;
     ExceptHasOnClause: Boolean;
+    ExceptReraises: Boolean; // a bare "raise" at the except section's own level: cleanup, then pass it on
   end;
 
 function AnalyzeCodeQuality( const Source: UTF8String; const FileName: string;
@@ -197,6 +198,7 @@ var
   Lexer             : TDelphiLexer;
   Token, PrevToken  : TToken;
   PrevPrevToken     : TToken; // the token before PrevToken, to see whether an assignment target is qualified
+  OwnerStep         : Integer; // after a pending .Create: 1 awaits "(", 2 the owner, 3 the ")" of Create( Self )
   Results           : TList<TCodeQualityIssue>;
   Issue             : TCodeQualityIssue;
   InImplementation  : Boolean;
@@ -454,6 +456,7 @@ begin
 
       PrevToken     := nil;
       PrevPrevToken := nil;
+      OwnerStep     := 0;
 
       while Lexer.NextToken( Token ) do
       begin
@@ -518,7 +521,17 @@ begin
           not InConstSection then
         begin
           // Check if it's in the whitelist
-          if not IsInWhitelist( string( Token.Value ) ) then
+          // A negative literal is two tokens ( "-" and "1" ): its whitelist entry is "-1".  A minus is unary
+          // when nothing it could subtract from precedes it.
+          var bNegated := ( PrevToken <> nil ) and ( PrevToken.Kind = tkMinus ) and
+            not ( ( PrevPrevToken <> nil ) and ( PrevPrevToken.Kind in [ tkComment, tkDirective ] ) ) and
+            not ( ( PrevPrevToken <> nil ) and ( ( PrevPrevToken.Kind >= tkIdent ) and not ( PrevPrevToken.Kind in
+              [ tkI_and, tkI_or, tkI_xor, tkI_not, tkI_div, tkI_mod, tkI_shl, tkI_shr, tkI_in, tkI_is, tkI_as, tkI_of,
+              tkI_then, tkI_do, tkI_to, tkI_downto, tkI_else, tkI_until, tkI_case, tkI_if, tkI_while, tkI_begin,
+              tkI_repeat, tkI_try, tkI_except, tkI_finally, tkI_raise, tkI_with ] ) or
+              ( PrevPrevToken.Kind in [ tkInt, tkFloat, tkString, tkRParan, tkRBracket, tkPointer ] ) ) );
+          if not IsInWhitelist( string( Token.Value ) ) and
+            not ( bNegated and IsInWhitelist( '-' + string( Token.Value ) ) ) then
           begin
             // Check if it's an array index and we should allow it. Any literal
             // nested inside [ ... ] is treated as an index, not just the token
@@ -656,6 +669,7 @@ begin
             Blocks[ BlockCount - 1 ].ExceptStartLine := Token.Line + 1;
             Blocks[ BlockCount - 1 ].ExceptHasStatements := False;
             Blocks[ BlockCount - 1 ].ExceptHasOnClause := False;
+            Blocks[ BlockCount - 1 ].ExceptReraises := False;
           end;
         end
         else if Token.Kind = tkI_finally then
@@ -699,7 +713,7 @@ begin
               end
               else if Options.CheckCatchAllException and
                 LastClosedBlock.ExceptHasStatements and
-                not LastClosedBlock.ExceptHasOnClause then
+                not LastClosedBlock.ExceptHasOnClause and not LastClosedBlock.ExceptReraises then
               begin
                 Issue := Default( TCodeQualityIssue );
                 Issue.FileName := FileName;
@@ -722,6 +736,14 @@ begin
         begin
           // Any identifier or statement in the except section counts as content.
           Blocks[ BlockCount - 1 ].ExceptHasStatements := True;
+          // "except Log; raise; end" handles nothing: it passes the exception on.  Only a raise that is a
+          // statement of the section itself counts: "if X then raise;" still swallows on the other path.
+          if ( Token.Kind = tkI_raise ) and ( PrevToken <> nil ) and ( PrevToken.Kind in [ tkSemicolon, tkI_except ] ) then
+          begin
+            var oNext := Lexer.LookAheadNoComment;
+            if ( oNext = nil ) or ( oNext.Kind in [ tkSemicolon, tkI_end ] ) then
+              Blocks[ BlockCount - 1 ].ExceptReraises := True;
+          end;
         end;
 
         // =====================================================================
@@ -729,6 +751,29 @@ begin
         // =====================================================================
         if Options.CheckMissingTryFinally and InImplementation then
         begin
+          // "X := TButton.Create( Self )": the owner frees it, so it needs no try/finally.  Owner, AOwner and
+          // Application likewise.
+          case OwnerStep of
+            1:
+              if Token.Kind = tkLParan then
+                OwnerStep := 2
+              else
+                OwnerStep := 0;
+            2:
+              if ( Token.Kind >= tkIdent ) and ( SameText( string( Token.Value ), 'Self' ) or
+                SameText( string( Token.Value ), 'Owner' ) or SameText( string( Token.Value ), 'AOwner' ) or
+                SameText( string( Token.Value ), 'Application' ) ) then
+                OwnerStep := 3
+              else
+                OwnerStep := 0;
+            3:
+              begin
+                if ( Token.Kind = tkRParan ) and ( PendingCreates.Count > 0 ) then
+                  PendingCreates.Delete( PendingCreates.Count - 1 );
+                OwnerStep := 0;
+              end;
+          end;
+
           // Track the locals of the open routines.  A routine heading outside any code ( not a
           // procedural type, after '=', ':' or 'to' ) marks where its locals start; its body's end
           // drops them.
@@ -800,13 +845,22 @@ begin
             if OpenTryCount = 0 then
             begin
               PendingCreates.Add( TPair<string, Integer>.Create( LastAssignedVar, LastAssignedLine ) );
+              OwnerStep := 1;
             end;
             LastAssignedVar := '';
           end
-            // Check for try keyword - clears pending creates (they're protected)
+            // A try protects the object created just before it ( "A := TA.Create; try" ); one created
+          // earlier still leaks if that Create raises.
           else if Token.Kind = tkI_try then
           begin
-            PendingCreates.Clear;
+            // Every pending creation of that variable: "if X then A := TA.Create else A := TB.Create; try".
+            if PendingCreates.Count > 0 then
+            begin
+              var sProtected := PendingCreates.Last.Key;
+              for var iP := PendingCreates.Count - 1 downto 0 do
+                if SameText( PendingCreates[ iP ].Key, sProtected ) then
+                  PendingCreates.Delete( iP );
+            end;
           end
             // Check for method end - report unprotected creates. The block stack
             // is already updated for this 'end' above, so BlockCount = 0 means we

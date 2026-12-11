@@ -378,6 +378,44 @@ begin
   Result            := False;
 end;
 
+/// <summary>
+/// Whether a token can be a declared name: an identifier, or a directive word that is not reserved ( <c>Add</c>,
+/// <c>Read</c>, <c>Index</c>, <c>Helper</c> ).  Visibility words are not names.
+/// </summary>
+/// <param name="Token">The token; nil gives False.</param>
+/// <returns>True when the token can name a field or routine.</returns>
+function IsNameToken( Token: TToken ): Boolean;
+begin
+  Result            := ( Token <> nil ) and Token.IsFreeUsableIdent and
+    not ( Token.Kind in [ tkI_strict, tkI_private, tkI_protected, tkI_public, tkI_published, tkI_automated ] );
+end;
+
+/// <summary>
+/// Whether a directive word that is not reserved ( <c>Read</c>, <c>Index</c>, <c>Default</c> ) stands where it is a
+/// name in use, not the directive: after a qualifier, an opening bracket, a comma, an assignment, an operator or a
+/// statement keyword, after <c>read</c> / <c>write</c> ( a property accessor ), or as a statement after <c>;</c> for
+/// the words that are never a directive there.
+/// </summary>
+/// <param name="Kind">The word's kind.</param>
+/// <param name="Before">The previous code token's kind.</param>
+/// <returns>True when it counts as a reference.</returns>
+function IsDirectiveWordReference( Kind, Before: TTokenKind ): Boolean;
+begin
+  // "out" and "on" are a parameter modifier and an exception clause anywhere but after a qualifier.
+  if Kind in [ tkI_out, tkI_on ] then
+    Exit( Before = tkQualifier );
+  // "= reference to procedure" is a type.
+  if ( Kind = tkI_reference ) and ( Before = tkEqual ) then
+    Exit( False );
+  if Before = tkSemicolon then
+    Exit( Kind in [ tkI_read, tkI_write, tkI_add, tkI_remove, tkI_name, tkI_index, tkI_helper, tkI_reference ] );
+  Result            := Before in [ tkQualifier, tkLParan, tkLBracket, tkComma, tkAssign, tkAddr, tkPointer, tkEqual,
+    tkGreaterThan, tkLessThan, tkMinus, tkPlus, tkMultiply, tkDivide, tkNotEqual, tkGreaterEqualThan, tkLessEqualThan,
+    tkI_read, tkI_write, tkI_begin, tkI_then, tkI_else, tkI_do, tkI_try, tkI_finally, tkI_except, tkI_repeat, tkI_until,
+    tkI_not, tkI_and, tkI_or, tkI_xor, tkI_div, tkI_mod, tkI_shl, tkI_shr, tkI_in, tkI_raise, tkI_with, tkI_case,
+    tkI_if, tkI_while, tkI_to, tkI_downto ];
+end;
+
 /// <summary>Reads the next token that is not a comment or a compiler directive.</summary>
 /// <param name="Lexer">The lexer to read from.</param>
 /// <param name="Token">Receives the token; nil at the end of the text.</param>
@@ -428,6 +466,8 @@ begin
   // further symbols (a second, unit-scoped copy could only be "used" from this file).
   var bAttributed   := False; // an attribute ([Weak], [JSONName(...)]) precedes the next declaration
   var oInterfaceRoutines := TStringList.Create;
+  // Routines declared forward, as NAME#1PARAMETERS: the next implementation header that matches one is its body.
+  var oForwards     := TStringList.Create;
   var oLexer        := TDelphiLexer.Create( FileName, Content );
   try
     oInterfaceRoutines.CaseSensitive := False;
@@ -596,34 +636,77 @@ begin
       end;
 
       // Collect private/protected fields in classes
-      if FCheckFields and InClass and ( InPrivate or InProtected ) and ( Token.Kind = tkIdent ) then
+      if FCheckFields and InClass and ( InPrivate or InProtected ) and IsNameToken( Token ) then
       begin
-        var oNameToken := Token;
+        // "FA, FB: Integer" declares every name of the list.
+        var aNames  : TArray<TToken> := [ Token ];
         var bFieldAttributed := bAttributed;
         bAttributed := False;
 
-        if NextCodeToken( oLexer, Token ) and ( Token.Kind = tkColon ) then
-        begin
-          var oSymbol := TSymbolInfo.Create;
-          oSymbol.Name := oNameToken.Value;
-          oSymbol.FileName := FileName;
-          oSymbol.UnitName := sUnitName;
-          oSymbol.Line := oNameToken.Line + 1;
-          oSymbol.DeclIndex := oNameToken.Index;
-          oSymbol.ElementType := 'Field';
-          oSymbol.ClassName := CurrentClassName;
-          oSymbol.IsPublished := InPublished;
-          oSymbol.IsAttributed := bFieldAttributed;
-
-          if InPrivate then
-            oSymbol.Scope := 'private'
+        while NextCodeToken( oLexer, Token ) and ( Token.Kind = tkComma ) do
+          if NextCodeToken( oLexer, Token ) and IsNameToken( Token ) then
+            aNames  := aNames + [ Token ]
           else
-            oSymbol.Scope := 'protected';
+            Break;
 
-          AddSymbol( oSymbol );
+        if ( Token <> nil ) and ( Token.Kind = tkColon ) then
+        begin
+          for var oNameToken in aNames do
+          begin
+            var oSymbol := TSymbolInfo.Create;
+            oSymbol.Name := oNameToken.Value;
+            oSymbol.FileName := FileName;
+            oSymbol.UnitName := sUnitName;
+            oSymbol.Line := oNameToken.Line + 1;
+            oSymbol.DeclIndex := oNameToken.Index;
+            oSymbol.ElementType := 'Field';
+            oSymbol.ClassName := CurrentClassName;
+            oSymbol.IsPublished := InPublished;
+            oSymbol.IsAttributed := bFieldAttributed;
+
+            if InPrivate then
+              oSymbol.Scope := 'private'
+            else
+              oSymbol.Scope := 'protected';
+
+            AddSymbol( oSymbol );
+          end;
+
+          // Skip the type to its semicolon ( or the class's "end" ), so a method-pointer type's parameters
+          // ( "FOnX: procedure( Sender: TObject ) of object;" ) are not read as fields.  An inline record is skipped
+          // to its own "end", so its fields stay out and its "end" does not close the class.
+          var iDepth := 0;
+          var oNext := oLexer.LookAheadNoComment;
+          while ( oNext <> nil ) and not ( ( iDepth <= 0 ) and ( oNext.Kind in [ tkSemicolon, tkI_end ] ) ) do
+          begin
+            // An include directive is a look-ahead token that NextCodeToken would skip, taking the next one with it.
+            if oNext.Kind = tkDirective then
+            begin
+              oLexer.NextToken( Token );
+              oNext := oLexer.LookAheadNoComment;
+              Continue;
+            end;
+            if not NextCodeToken( oLexer, Token ) then
+              Break;
+            if Token.Kind = tkI_record then
+            begin
+              var iRecords := 1;
+              while ( iRecords > 0 ) and NextCodeToken( oLexer, Token ) do
+                if Token.Kind = tkI_record then
+                  Inc( iRecords )
+                else if Token.Kind = tkI_end then
+                  Dec( iRecords );
+            end
+            else if Token.Kind in [ tkLParan, tkLBracket ] then
+              Inc( iDepth )
+            else if Token.Kind in [ tkRParan, tkRBracket ] then
+              Dec( iDepth );
+            oNext   := oLexer.LookAheadNoComment;
+          end;
         end;
 
-        PrevTokenKind := Token.Kind;
+        if Token <> nil then
+          PrevTokenKind := Token.Kind;
         Continue;
       end;
 
@@ -633,7 +716,7 @@ begin
       begin
         var eRoutineKind := Token.Kind;
 
-        if not NextCodeToken( oLexer, Token ) or ( Token.Kind <> tkIdent ) then
+        if not NextCodeToken( oLexer, Token ) or not IsNameToken( Token ) then
         begin
           // "procedure of object" / anonymous method type: no name, nothing to collect
           if Token <> nil then
@@ -696,6 +779,7 @@ begin
         var bOverride := False;
         var bAbstract := False;
         var bMessage := False;
+        var bForward := False;
         while IsRoutineDirective( oLexer.LookAheadNoComment ) do
         begin
           NextCodeToken( oLexer, Token );
@@ -704,6 +788,7 @@ begin
             tkI_override: bOverride := True;
             tkI_abstract: bAbstract := True;
             tkI_message, tkI_dispid: bMessage := True;
+            tkI_forward: bForward := True;
           end;
           // the directive's own arguments ("message WM_X", "external 'a.dll' name 'b'") up to its semicolon
           while ( Token <> nil ) and ( Token.Kind <> tkSemicolon ) do
@@ -719,6 +804,30 @@ begin
         // The implementation header of a routine this unit's interface declares is its body.
         if InImplementation and ( oInterfaceRoutines.IndexOf( oNameToken.Value ) >= 0 ) then
           Continue;
+
+        // So is the first later header that matches a forward declaration: same name, and the same parameters or
+        // none repeated.  Matched once, so an overload or a nested routine of that name is still collected.
+        var sParams := UpperCase( StringReplace( sParamText, ' ', '', [ rfReplaceAll ] ) );
+        if InImplementation and not bForward then
+        begin
+          var iForward := -1;
+          for var iEntry := 0 to oForwards.Count - 1 do
+          begin
+            var aParts := oForwards[ iEntry ].Split( [ #1 ] );
+            if SameText( aParts[ 0 ], oNameToken.Value ) and ( ( Pos( '(', sParams ) = 0 ) or ( aParts[ 1 ] = sParams ) ) then
+            begin
+              iForward := iEntry;
+              Break;
+            end;
+          end;
+          if iForward >= 0 then
+          begin
+            oForwards.Delete( iForward );
+            Continue;
+          end;
+        end;
+        if bForward then
+          oForwards.Add( oNameToken.Value + #1 + sParams );
 
         var oSymbol := TSymbolInfo.Create;
         oSymbol.Name := oNameToken.Value;
@@ -778,6 +887,7 @@ begin
     end;
   finally
     oLexer.Free;
+    oForwards.Free;
     oInterfaceRoutines.Free;
   end;
 end;
@@ -798,9 +908,16 @@ begin
   // used, and so is a routine referenced only from an initialization section.
   var oLexer        := TDelphiLexer.Create( FileName, Content );
   try
+    var ePrev       := tkNone; // the previous code token's kind
     while oLexer.NextToken( Token ) do
     begin
-      if Token.Kind <> tkIdent then
+      if Token.Kind in [ tkComment, tkDirective ] then
+        Continue;
+      var eBefore   := ePrev;
+      ePrev         := Token.Kind;
+      if not Token.IsFreeUsableIdent then
+        Continue;
+      if ( Token.Kind <> tkIdent ) and not IsDirectiveWordReference( Token.Kind, eBefore ) then
         Continue;
 
       var oList: TList<TSymbolInfo>;

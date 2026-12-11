@@ -147,6 +147,13 @@ type
     /// </summary>
     [ Test ]
     procedure TestUnscopedUnitNamesAreReported;
+    /// <summary>
+    /// Proves the rule editor's conflict warning names only a shorter pattern listed before a longer one it starts
+    /// ( the first matching rule wins ), ignoring case, and not the harmless reverse order ( review 2026-12-10, parser
+    /// Low #14 ).
+    /// </summary>
+    [ Test ]
+    procedure TestTypePatternConflictsNeedTheShorterFirst;
   end;
 
 implementation
@@ -598,9 +605,21 @@ begin
   var sExpected     := '';
   for var Violation in CheckStyleSource( 'C:\p\Sample.pas', UTF8String( sUnit ), Options ) do
     if Violation.Rule = 'UnitScopePrefix' then
+    begin
       sExpected     := sExpected + Violation.Actual + '=' + Violation.Expected + ';';
+      // The list's category filter compares this value ( review 2026-12-10, parser Low #7 ).
+      Assert.AreEqual( 'NamingConvention', Violation.Category, 'the category the filter matches' );
+    end;
   Assert.AreEqual( 'SysUtils=System.SysUtils;Generics.Collections=System.Generics.Collections;' +
     'HTTPApp=Web.HTTPApp;Forms=Vcl.Forms;', sExpected, False );
+end;
+
+procedure TTestCodeStyleCore.TestTypePatternConflictsNeedTheShorterFirst;
+begin
+  Assert.AreEqual( 'TList -> TListView', string.Join( ';', TypePatternConflicts( [ 'TList', 'TObject', 'TListView' ] ) ) );
+  Assert.AreEqual( '', string.Join( ';', TypePatternConflicts( [ 'TListView', 'TList' ] ) ), 'longer first is harmless' );
+  Assert.AreEqual( 'tlist -> TListView', string.Join( ';', TypePatternConflicts( [ 'tlist', 'TListView' ] ) ), 'any case' );
+  Assert.AreEqual( '', string.Join( ';', TypePatternConflicts( [ 'TList', 'TLIST' ] ) ), 'same length is no conflict' );
 end;
 
 initialization

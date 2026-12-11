@@ -383,7 +383,6 @@ These tools analyze existing code patterns and dependencies. They're most valuab
 | Empty Except | Exception handlers with no code inside | Warning |
 | Catch-All Exception | Generic `except` without `on E:` clause | Warning |
 | Missing Try/Finally | Object creation not followed by try/finally/Free pattern | Warning |
-| Memory Leak | Potential memory leak where object may not be freed | Warning |
 
 #### Configuration Options
 
@@ -404,12 +403,12 @@ These tools analyze existing code patterns and dependencies. They're most valuab
 
 **Exceptions Tab:**
 - **Check for empty except blocks**: Flag `except...end` with no statements
-- **Check for catch-all handlers**: Flag `except` without `on E:` clause
+- **Check for catch-all handlers**: Flag `except` without `on E:` clause; a handler that only cleans up and re-raises
+  ( `except Log; raise; end` ) is not one
 
 **Memory Tab:**
 - **Check for Create without try/finally**: Flag object creation not protected by try/finally
-- **Check for potential memory leaks**: Flag objects that may not be freed
-- **Ignore patterns**: Comma-separated patterns to ignore (e.g., `TStringList,TMemoryStream`)
+- **Check for potential memory leaks** and **Ignore patterns**: shown disabled; no leak check exists yet
 
 #### Using the Analyzer
 
@@ -641,10 +640,11 @@ Type prefix rules use **prefix matching** - a pattern like `TList` will match ty
 
 **Conflict Warning in Editor:**
 
-When editing rules, the editor displays a warning if one pattern could match types intended for another more specific rule:
+When editing rules, the editor displays a warning if a pattern listed before a longer one it starts would take the
+longer one's types ( listed after it, it does no harm ):
 
 ```
-Warning: Rule order matters. "TList -> TStringList" - first pattern may match types intended for second.
+Warning: Rule order matters. "TList -> TListView" - first pattern may match types intended for second.
 ```
 
 **Solution:** Put more specific rules before general ones:

@@ -254,6 +254,7 @@ begin
   cboScope.Items.Add( 'protected' );
   cboScope.Items.Add( 'public' );
   cboScope.Items.Add( 'unit' );
+  cboScope.Items.Add( 'interface' ); // a unit's interface routines ( published members are never reported )
   cboScope.ItemIndex := 0;
 
 end;
@@ -482,73 +483,19 @@ begin
 end;
 
 procedure TFormDeadCodeDetector.OpenSelectedFile;
-var
-  Idx               : Integer;
-  DeadItem          : TDeadCodeItem;
-  ModuleServices    : IOTAModuleServices;
-  Module            : IOTAModule;
-  SourceEditor      : IOTASourceEditor;
-  EditView          : IOTAEditView;
-  I                 : Integer;
 begin
 
   if ListView.Selected = nil then
     Exit;
 
-  Idx               := NativeInt( ListView.Selected.Data );
+  var Idx           := NativeInt( ListView.Selected.Data );
 
   if ( Idx < 0 ) or ( Idx >= Length( FDeadCode ) ) then
     Exit;
 
-  DeadItem          := FDeadCode[ Idx ];
-
-  if not FileExists( DeadItem.FileName ) then
-  begin
-    ShowMessage( 'Source file not found: ' + DeadItem.FileName );
-    Exit;
-  end;
-
-  if Supports( BorlandIDEServices, IOTAModuleServices, ModuleServices ) then
-  begin
-    try
-      Module        := ModuleServices.OpenModule( DeadItem.FileName );
-    except
-      on E: Exception do
-      begin
-        ShowMessage( Format( 'Could not open %s'#13#10'%s', [ DeadItem.FileName, E.Message ] ) );
-        Exit;
-      end;
-    end;
-
-    if Module = nil then
-    begin
-      ShowMessage( 'Could not open ' + DeadItem.FileName );
-      Exit;
-    end;
-
-    SourceEditor    := nil;
-
-    for I := 0 to Module.ModuleFileCount - 1 do
-    begin
-
-      if Supports( Module.ModuleFileEditors[ I ], IOTASourceEditor, SourceEditor ) then
-      begin
-        SourceEditor.Show;
-
-        if SourceEditor.EditViewCount > 0 then
-        begin
-          EditView  := SourceEditor.EditViews[ 0 ];
-          EditView.SetTopLeft( DeadItem.Line, 1 );
-          EditView.Center( DeadItem.Line, 1 );
-        end;
-
-        Break;
-      end;
-    end;
-
-    if SourceEditor = nil then
-      ShowMessage( 'No source editor available for ' + ExtractFileName( DeadItem.FileName ) );
-  end;
+  // The shared opener takes a unit open in the IDE from its buffer ( even one never saved ) and moves the caret,
+  // not only the view, to the line.
+  OpenFileAtLine( FDeadCode[ Idx ].FileName, FDeadCode[ Idx ].Line, 1 );
 
 end;
 
@@ -584,6 +531,11 @@ begin
 
   if DeadCodeDetectorPlugin <> nil then
   begin
+    if DeadCodeDetectorPlugin.IgnoreList.IndexOf( NameToIgnore ) >= 0 then
+    begin
+      ShowMessage( Format( '"%s" is already in the ignore list.', [ NameToIgnore ] ) );
+      Exit;
+    end;
     DeadCodeDetectorPlugin.IgnoreList.Add( NameToIgnore );
     DeadCodeDetectorPlugin.Save;
     ShowMessage( Format( '"%s" added to ignore list. Re-scan to update results.', [ NameToIgnore ] ) );

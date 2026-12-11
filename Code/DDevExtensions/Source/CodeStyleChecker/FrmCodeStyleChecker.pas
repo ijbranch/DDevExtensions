@@ -190,10 +190,21 @@ end;
 
 class procedure TFormCodeStyleChecker.CloseInstance;
 begin
+  if FormInstance = nil then
+    Exit;
 
-  if ( FormInstance <> nil ) then
-    FreeAndNil( FormInstance );
+  var oForm         := FormInstance;
+  FormInstance := nil;
 
+  if oForm.FScanning then
+  begin
+    // The scan is still on the stack ( this call arrived through its message pump ): freeing the form now would
+    // free it under the scan.  Stop the scan and let btnScanClick release the form, as the Dead Code form does.
+    oForm.FCancelRequested := True;
+    oForm.Hide;
+  end
+  else
+    oForm.Free;
 end;
 
 procedure TFormCodeStyleChecker.btnCancelScanClick( Sender: TObject );
@@ -336,6 +347,9 @@ begin
     btnCancelScan.Visible := False;
     btnScan.Visible := True;
     Screen.Cursor   := crDefault;
+    // CloseInstance arrived during the scan: the form is no longer the singleton and must go.
+    if FormInstance <> Self then
+      Release;
   end;
 
 end;
@@ -516,8 +530,9 @@ begin
 
   Violation         := FViolations[ Idx ];
 
-  // Synthetic violations (LongMethod, EmptyFinally) carry Column 0; OpenFileAtLine clamps it to 1.
-  OpenFileAtLine( Violation.FileName, Violation.Line, Violation.Column );
+  // Synthetic violations (LongMethod, EmptyFinally) carry Column 0; OpenFileAtLine clamps it to 1.  The lexer's
+  // column counts UTF-8 bytes with a tab as 1, so it is converted to the editor's column.
+  OpenFileAtLine( Violation.FileName, Violation.Line, Violation.Column, True );
 
 end;
 

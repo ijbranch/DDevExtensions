@@ -20,9 +20,9 @@ VCL and the IDE so they can be tested outside it.
 | `TestDelphiExprDUnitX.pas` | `DelphiExpr` - `$IF` expression nodes and parser | 6 |
 | `TestDelphiPreprocDUnitX.pas` | `DelphiPreproc` - conditional branch selection | 11 |
 | `TestDelphiDesignerParserDUnitX.pas` | `DelphiDesignerParser` - `ParseError` reporting, package clauses at end of input, absolute includes | 6 |
-| `TestDeadCodeCoreDUnitX.pas` | `DeadCodeCore` - Dead Code Detector analysis, include files found through the search path | 14 |
-| `TestCodeQualityCoreDUnitX.pas` | `CodeQualityCore` - Code Quality Analyser: missing try/finally, commented-out code | 8 |
-| `TestCodeStyleCoreDUnitX.pas` | `CodeStyleCore` - Code Style Checker: nesting, long methods, field and variable prefixes, unit scope names, parameter-list length, file order | 19 |
+| `TestDeadCodeCoreDUnitX.pas` | `DeadCodeCore` - Dead Code Detector analysis, include files found through the search path, declaration shapes | 17 |
+| `TestCodeQualityCoreDUnitX.pas` | `CodeQualityCore` - Code Quality Analyser: missing try/finally, commented-out code, catch-all, magic numbers | 11 |
+| `TestCodeStyleCoreDUnitX.pas` | `CodeStyleCore` - Code Style Checker: nesting, long methods, field and variable prefixes, unit scope names, parameter-list length, file order, rule conflicts | 20 |
 | `TestUnreachableCodeCoreDUnitX.pas` | `UnreachableCodeCore` - Unreachable Code Detector scan | 14 |
 | `TestUnusedUnitCoreDUnitX.pas` | `UnusedUnitCore` - Unused Unit Detector analysis, form words | 17 |
 | `TestEmptyEventHandlerCoreDUnitX.pas` | `EmptyEventHandlerCore` - Empty Event Handler Detector analysis | 4 |
@@ -44,7 +44,7 @@ VCL and the IDE so they can be tested outside it.
 | `TestParallelBuildCoreDUnitX.pas` | `ParallelBuildCore` - `.dproj` resolution, build plan and schedule, command lines, EurekaLog rules | 44 |
 | `TestParallelBuildRunnerDUnitX.pas` | `ParallelBuildRunner` - real processes, co-ordinator, cancel | 29 |
 | `TestStartParameterClassesDUnitX.pas` | `StartParameterClasses` - `.params` file macros round-trip, resolved values stay current | 8 |
-| | **Total** | **604 on Win64 ( 2026-12-11 )** |
+| | **Total** | **611 on Win64 ( 2026-12-11 )** |
 
 Some of these units are not RTL-only cores (`VirtTreeHandler`, `FrmExcelExport`, `Hooking`, `ImportHooking`, `FileWatcher`):
 the fixtures test them in-process without the IDE.
@@ -192,7 +192,7 @@ This copies 5 production DFM files from `E:\DBiWorkflow Development` to `TestDat
 
 ## Test Results
 
-**✅ All 42 DFM-parser tests passing** (604 tests across the whole suite on Win64, all passing, 2026-12-11):
+**✅ All 42 DFM-parser tests passing** (611 tests across the whole suite on Win64, all passing, 2026-12-11):
 - Synthetic test cases covering all DFM features
 - Real-world production DFM files from DBiWorkflow (5 files, 67 KB total)
 

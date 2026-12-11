@@ -68,7 +68,10 @@ function ReadFormUnit( const APasFileName: string; out APasSource: UTF8String; o
 /// <param name="ALine">1-based line; 0 or less only opens the file.  A line past the end of the
 /// file goes to the last line.</param>
 /// <param name="AColumn">1-based column; below 1 is taken as 1.</param>
-procedure OpenFileAtLine( const AFileName: string; ALine, AColumn: Integer );
+/// <param name="AColumnIsByteOffset">True when <paramref name="AColumn"/> is the Pascal lexer's column: the 1-based
+/// byte position in the line's UTF-8 text, a tab counting 1.  It is converted to the editor's column, which expands
+/// tabs and counts characters.  False ( the default ) when it is the editor's column already.</param>
+procedure OpenFileAtLine( const AFileName: string; ALine, AColumn: Integer; AColumnIsByteOffset: Boolean = False );
 
 /// <summary>The .pas files of a project, taken once before a scan: a scan pumps messages, and the
 /// project can gain or lose modules, or close, while it runs.</summary>
@@ -249,7 +252,7 @@ begin
   end;
 end;
 
-procedure OpenFileAtLine( const AFileName: string; ALine, AColumn: Integer );
+procedure OpenFileAtLine( const AFileName: string; ALine, AColumn: Integer; AColumnIsByteOffset: Boolean );
 var
   ModuleServices    : IOTAModuleServices;
   Module            : IOTAModule;
@@ -308,8 +311,20 @@ begin
 
   { A result can be older than the buffer: a line past the end goes to the last line. }
   var iLine         := Min( ALine, Max( 1, SourceEditor.GetLinesInBuffer ) );
-  EditView.Position.Move( iLine, Max( 1, AColumn ) );
-  EditView.Center( iLine, Max( 1, AColumn ) );
+  var iColumn       := Max( 1, AColumn );
+  if AColumnIsByteOffset then
+  begin
+    // The editor's char position is the zero-based offset in the line's UTF-8 text, before tabs are expanded:
+    // exactly the lexer's column less one.
+    var rCharPos    : TOTACharPos;
+    rCharPos.Line   := iLine;
+    rCharPos.CharIndex := Min( iColumn - 1, High( SmallInt ) );
+    var rEditPos    : TOTAEditPos;
+    EditView.ConvertPos( False, rEditPos, rCharPos );
+    iColumn         := Max( 1, rEditPos.Col );
+  end;
+  EditView.Position.Move( iLine, iColumn );
+  EditView.Center( iLine, iColumn );
   EditView.Paint;
 end;
 

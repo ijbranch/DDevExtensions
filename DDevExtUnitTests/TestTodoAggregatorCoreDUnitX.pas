@@ -172,6 +172,12 @@ begin
   Assert.AreEqual( 'deep', Items[ 0 ].Text, 'text' );
   Assert.AreEqual( 6, Items[ 1 ].Line, 'second line of a (* *) comment with a bare LF' );
   Assert.AreEqual( 3, Items[ 1 ].Column );
+
+  // The column is a UTF-8 byte position on a later line too, as on the first ( the editor converts it ).
+  Items             := FScanner.ScanSource( UTF8String( 'unit U;'#13#10'{ Header'#13#10'  '#$00E9' TODO: accent }'#13#10'end.' ),
+    'C:\x\U.pas' );
+  Assert.AreEqual( 1, Length( Items ) );
+  Assert.AreEqual( 6, Items[ 0 ].Column, 'two bytes for the accented letter' );
 end;
 
 procedure TTestTodoAggregatorCore.TestPatternNamesFollowTheConfiguration;

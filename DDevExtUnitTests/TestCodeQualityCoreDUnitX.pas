@@ -71,6 +71,26 @@ type
     /// <summary>Control: comments holding real statements and declarations are still reported.</summary>
     [ Test ]
     procedure TestCodeInCommentsIsReported;
+    /// <summary>
+    /// Proves a handler that only cleans up and re-raises ( <c>except Log; raise; end</c> ) is not reported as a
+    /// catch-all, while one that swallows the exception still is ( review 2026-12-10, parser Low #10 ).
+    /// </summary>
+    [ Test ]
+    procedure TestLogAndReraiseIsNotCatchAll;
+    /// <summary>
+    /// Proves a negative whitelist entry ( <c>-7</c> ) matches a negative literal, which the lexer gives as two
+    /// tokens, while a positive 7 and a subtraction <c>A - 7</c> are still reported ( review 2026-12-10, parser
+    /// Low #10 ).
+    /// </summary>
+    [ Test ]
+    procedure TestNegativeWhitelistEntryMatches;
+    /// <summary>
+    /// Proves a <c>try</c> protects only the object created just before it: in
+    /// <c>A := TA.Create; B := TB.Create; try</c> A still leaks if TB.Create raises, so A is reported and B is not
+    /// ( review 2026-12-10, parser Low #10 ).
+    /// </summary>
+    [ Test ]
+    procedure TestTryProtectsOnlyTheLastCreation;
   end;
 
 implementation
@@ -255,6 +275,95 @@ begin
     'end;' + CRLF + 'end.';
 
   Assert.AreEqual( 4, CountIssues( sUnit, icCommentedCode ), 'each commented-out statement is reported' );
+end;
+
+procedure TTestCodeQualityCore.TestLogAndReraiseIsNotCatchAll;
+const
+  CHead             = 'unit Sample;' + CRLF + 'interface' + CRLF + 'implementation' + CRLF + 'procedure Run;' + CRLF +
+    'begin' + CRLF + '  try' + CRLF + '    Work;' + CRLF + '  except' + CRLF;
+  CTail             = '  end;' + CRLF + 'end;' + CRLF + 'end.';
+begin
+  var Options       := Default( TCodeQualityOptions );
+  Options.CheckCatchAllException := True;
+  var iCount        := 0;
+  for var Issue in AnalyzeCodeQuality( UTF8String( CHead + '    Log;' + CRLF + '    raise;' + CRLF + CTail ), 'C:\p\Sample.pas',
+    Options ) do
+    if Issue.Category = icCatchAllException then
+      Inc( iCount );
+  Assert.AreEqual( 0, iCount, 'log and re-raise' );
+  iCount            := 0;
+  for var Issue in AnalyzeCodeQuality( UTF8String( CHead + '    Log;' + CRLF + '    raise' + CRLF + CTail ), 'C:\p\Sample.pas',
+    Options ) do
+    if Issue.Category = icCatchAllException then
+      Inc( iCount );
+  Assert.AreEqual( 0, iCount, 'a re-raise without its semicolon' );
+  iCount            := 0;
+  for var Issue in AnalyzeCodeQuality( UTF8String( CHead + '    Log;' + CRLF + CTail ), 'C:\p\Sample.pas', Options ) do
+    if Issue.Category = icCatchAllException then
+      Inc( iCount );
+  Assert.AreEqual( 1, iCount, 'a handler that swallows' );
+  iCount            := 0;
+  for var Issue in AnalyzeCodeQuality( UTF8String( CHead + '    if not Handled then' + CRLF + '      raise;' + CRLF + CTail ),
+    'C:\p\Sample.pas', Options ) do
+    if Issue.Category = icCatchAllException then
+      Inc( iCount );
+  Assert.AreEqual( 1, iCount, 'a conditional re-raise still swallows on the other path' );
+end;
+
+procedure TTestCodeQualityCore.TestNegativeWhitelistEntryMatches;
+begin
+  var sUnit         := 'unit Sample;' + CRLF + 'interface' + CRLF + 'implementation' + CRLF + 'procedure Run;' + CRLF +
+    'begin' + CRLF +
+    '  X := -7;' + CRLF + // line 6: whitelisted
+    '  Y := 7;' + CRLF + // line 7: reported
+    '  Z := A - 7;' + CRLF + // line 8: a subtraction, reported
+    '  W := ( -7 );' + CRLF + // line 9: whitelisted
+    '  V := P^ - 7;' + CRLF + // line 10: a subtraction after a dereference, reported
+    '  U := A { c } - 7;' + CRLF + // line 11: a comment between does not make it negative, reported
+    'end;' + CRLF + 'end.';
+  var Options       := Default( TCodeQualityOptions );
+  Options.CheckMagicNumbers := True;
+  Options.MagicNumberWhitelist := [ '-7' ];
+  var sLines        := '';
+  for var Issue in AnalyzeCodeQuality( UTF8String( sUnit ), 'C:\p\Sample.pas', Options ) do
+    if Issue.Category = icMagicNumber then
+      sLines        := sLines + IntToStr( Issue.Line ) + ';';
+  Assert.AreEqual( '7;8;10;11;', sLines );
+end;
+
+procedure TTestCodeQualityCore.TestTryProtectsOnlyTheLastCreation;
+begin
+  var sUnit         := 'unit Sample;' + CRLF + 'interface' + CRLF + 'implementation' + CRLF + 'procedure Run;' + CRLF +
+    'var' + CRLF + '  A, B: TList;' + CRLF +
+    'begin' + CRLF +
+    '  A := TList.Create;' + CRLF + // line 8
+    '  B := TList.Create;' + CRLF +
+    '  try' + CRLF +
+    '    A.Add( B );' + CRLF +
+    '  finally' + CRLF +
+    '    B.Free;' + CRLF +
+    '    A.Free;' + CRLF +
+    '  end;' + CRLF +
+    'end;' + CRLF + 'end.';
+  var sFound        := '';
+  for var Issue in AnalyzeCodeQuality( UTF8String( sUnit ), 'C:\p\Sample.pas', TCodeQualityOptions.Defaults ) do
+    if Issue.Category = icMissingTryFinally then
+      sFound        := sFound + IntToStr( Issue.Line ) + ':' + Issue.Description + ';';
+  Assert.AreEqual( '8:A.Create without try/finally/Free protection;', sFound );
+
+  // Both branches of a conditional creation are protected by the try; an owned component needs none.
+  sUnit             := 'unit Sample;' + CRLF + 'interface' + CRLF + 'implementation' + CRLF + 'procedure TForm1.Run;' + CRLF +
+    'var' + CRLF + '  A, L: TList;' + CRLF + '  Btn: TButton;' + CRLF +
+    'begin' + CRLF +
+    '  Btn := TButton.Create( Self );' + CRLF +
+    '  if X then' + CRLF + '    A := TList.Create' + CRLF + '  else' + CRLF + '    A := TObjectList.Create;' + CRLF +
+    '  try' + CRLF + '    A.Add( Btn );' + CRLF + '  finally' + CRLF + '    A.Free;' + CRLF + '  end;' + CRLF +
+    'end;' + CRLF + 'end.';
+  sFound            := '';
+  for var Issue in AnalyzeCodeQuality( UTF8String( sUnit ), 'C:\p\Sample.pas', TCodeQualityOptions.Defaults ) do
+    if Issue.Category = icMissingTryFinally then
+      sFound        := sFound + IntToStr( Issue.Line ) + ':' + Issue.Description + ';';
+  Assert.AreEqual( '', sFound, 'conditional creation and an owned component' );
 end;
 
 initialization

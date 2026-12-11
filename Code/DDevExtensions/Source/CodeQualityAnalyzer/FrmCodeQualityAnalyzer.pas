@@ -170,8 +170,21 @@ end;
 
 class procedure TFormCodeQualityAnalyzer.CloseInstance;
 begin
-  if ( FormCodeQualityAnalyzerInstance <> nil ) then
-    FreeAndNil( FormCodeQualityAnalyzerInstance );
+  if FormCodeQualityAnalyzerInstance = nil then
+    Exit;
+
+  var oForm         := FormCodeQualityAnalyzerInstance;
+  FormCodeQualityAnalyzerInstance := nil;
+
+  if oForm.FScanning then
+  begin
+    // The scan is still on the stack ( this call arrived through its message pump ): freeing the form now would
+    // free it under the scan.  Stop the scan and let btnScanClick release the form, as the Dead Code form does.
+    oForm.FCancelRequested := True;
+    oForm.Hide;
+  end
+  else
+    oForm.Free;
 end;
 
 procedure TFormCodeQualityAnalyzer.btnCancelScanClick( Sender: TObject );
@@ -193,7 +206,7 @@ begin
   cboCategory.Items.Add( 'Empty Except' );
   cboCategory.Items.Add( 'Catch-All Exception' );
   cboCategory.Items.Add( 'Missing Try/Finally' );
-  cboCategory.Items.Add( 'Memory Leak' );
+  // No 'Memory Leak' entry: nothing detects one yet ( the option is disabled on the options page ).
   cboCategory.ItemIndex := 0;
 
   // Populate severity filter
@@ -308,23 +321,27 @@ begin
         Source      := '';
         try
           // The editor buffer of an open unit, otherwise the file on disk ( decoded as the IDE
-          // decodes it ); a scan never opens a module.
-          if ( not ReadUnitSource( sFile, Source ) ) then
-            Source  := '';
-
-          if Source <> '' then
+          // decodes it ); a scan never opens a module.  An empty unit was read: it has nothing to report.
+          if ReadUnitSource( sFile, Source ) then
           begin
-            UnitResults := TCodeQualityAnalyzerPlugin.AnalyzeUnit( Source, sFile,
-              CodeQualityAnalyzerPlugin );
-            for J := 0 to Length( UnitResults ) - 1 do
-              AllResults.Add( UnitResults[ J ] );
+            if Source <> '' then
+            begin
+              UnitResults := TCodeQualityAnalyzerPlugin.AnalyzeUnit( Source, sFile,
+                CodeQualityAnalyzerPlugin );
+              for J := 0 to Length( UnitResults ) - 1 do
+                AllResults.Add( UnitResults[ J ] );
+            end;
           end
           else
             Inc( SkippedCount );
         except
-          // One unreadable or malformed unit must not abort the whole project
-          // scan - record it and carry on so the rest of the project is scanned.
-          on E: Exception do
+          // A unit that cannot be read ( locked, gone, not decodable ) must not abort the scan: count it and go
+          // on.  Anything else is a fault in the analyser, left for EurekaLog to report.
+          on EStreamError do
+            Inc( SkippedCount );
+          on EOSError do
+            Inc( SkippedCount );
+          on EEncodingError do
             Inc( SkippedCount );
         end;
       end;
@@ -348,6 +365,9 @@ begin
     end;
   finally
     AllResults.Free;
+    // CloseInstance arrived during the scan: the form is no longer the singleton and must go.
+    if FormCodeQualityAnalyzerInstance <> Self then
+      Release;
   end;
 end;
 

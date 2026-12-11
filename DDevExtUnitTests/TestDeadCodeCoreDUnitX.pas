@@ -50,6 +50,30 @@ type
     [ Test ]
     procedure TestParametersAndPropertiesAreNotFields;
     /// <summary>
+    /// Proves the declaration shapes the 2026-12-10 review found mis-collected ( parser Low #9 ): a routine declared
+    /// <c>forward</c> and then defined is one symbol, reported once; the parameter of a method-pointer field
+    /// ( <c>FOnX: procedure( Sender: TObject ) of object</c> ) is not a field; and <c>FA, FB: Integer</c> collects both
+    /// fields, not only the last.
+    /// </summary>
+    [ Test ]
+    procedure TestForwardMethodPointerAndFieldListShapes;
+    /// <summary>
+    /// Proves a member named by a directive word that is not reserved ( <c>Add</c>, <c>Remove</c>, <c>Index</c> ) is
+    /// collected and its uses counted: an unused one is reported and a used one is not.  Before, such a name was never
+    /// collected, so it could never be reported ( review 2026-12-10, parser Low #9 ).
+    /// </summary>
+    [ Test ]
+    procedure TestDirectiveWordNamesAreCollected;
+    /// <summary>
+    /// Proves the shapes the 3.26.38 review found: an inline record field does not end its class ( a later field
+    /// and method are still collected, the record's own field is not ); a forward routine's body is matched by its
+    /// parameters, so a different overload in between is still collected; a directive word in a declaration
+    /// ( <c>read</c>, <c>default</c>, <c>message</c> ) is not a use of a member of that name; and an include
+    /// directive inside a field type does not swallow the next field.
+    /// </summary>
+    [ Test ]
+    procedure TestInlineRecordForwardOverloadAndDirectiveContext;
+    /// <summary>
     /// Proves a private method nobody calls is reported while one that is called is not: the name
     /// in the method's own implementation header (<c>procedure TThing.Unused;</c>) used to count as
     /// a reference, so no method with a body was ever reported.
@@ -524,6 +548,123 @@ begin
     Assert.AreEqual( 'TThing.Unused', DeadNames( [ 'C:\p\BodyUnit.pas', sUnit ] ), False,
       'only TThing.Unused is dead, reported under its own class, after: ' + Trim( sBodyless ) );
   end;
+end;
+
+procedure TTestDeadCodeCore.TestForwardMethodPointerAndFieldListShapes;
+begin
+  var sUnit         :=
+    'unit ShapeUnit;' + CRLF +
+    'interface' + CRLF +
+    'type' + CRLF +
+    '  TThing = class' + CRLF +
+    '  private' + CRLF +
+    '    FA, FB: Integer;' + CRLF +
+    '    FOnX: procedure( Sender: TObject ) of object;' + CRLF +
+    '  end;' + CRLF +
+    'implementation' + CRLF +
+    'procedure LocalWork; forward;' + CRLF +
+    'procedure LocalWork;' + CRLF +
+    'begin' + CRLF +
+    'end;' + CRLF +
+    'end.';
+
+  var aItems: TArray<TDeadCodeItem>;
+  var sDead         := RunAnalysis( [ 'C:\p\ShapeUnit.pas', sUnit ], True, aItems );
+  var iLocalWork       := 0;
+  for var rItem in aItems do
+    if rItem.ElementName.EndsWith( 'LocalWork' ) then
+      Inc( iLocalWork );
+  Assert.AreEqual( 1, iLocalWork, 'a forward routine is one symbol; reported: ' + sDead );
+  Assert.IsTrue( sDead.Contains( 'TThing.FA' ), 'the first field of a list; reported: ' + sDead );
+  Assert.IsTrue( sDead.Contains( 'TThing.FB' ), 'the last field of a list; reported: ' + sDead );
+  Assert.IsTrue( sDead.Contains( 'TThing.FOnX' ), 'the method-pointer field; reported: ' + sDead );
+  Assert.IsFalse( sDead.Contains( 'Sender' ), 'a method-pointer parameter is not a field; reported: ' + sDead );
+end;
+
+procedure TTestDeadCodeCore.TestDirectiveWordNamesAreCollected;
+begin
+  var sUnit         :=
+    'unit WordUnit;' + CRLF +
+    'interface' + CRLF +
+    'type' + CRLF +
+    '  TThing = class' + CRLF +
+    '  private' + CRLF +
+    '    Index: Integer;' + CRLF +
+    '    procedure Add;' + CRLF +
+    '    procedure Remove;' + CRLF +
+    '  public' + CRLF +
+    '    procedure Run;' + CRLF +
+    '  end;' + CRLF +
+    'implementation' + CRLF +
+    'procedure TThing.Add;' + CRLF +
+    'begin' + CRLF +
+    'end;' + CRLF +
+    'procedure TThing.Remove;' + CRLF +
+    'begin' + CRLF +
+    'end;' + CRLF +
+    'procedure TThing.Run;' + CRLF +
+    'begin' + CRLF +
+    '  Remove;' + CRLF +
+    'end;' + CRLF +
+    'end.';
+
+  var aItems: TArray<TDeadCodeItem>;
+  var sDead         := RunAnalysis( [ 'C:\p\WordUnit.pas', sUnit ], True, aItems );
+  Assert.IsTrue( sDead.Contains( 'TThing.Add' ), 'an unused Add; reported: ' + sDead );
+  Assert.IsTrue( sDead.Contains( 'TThing.Index' ), 'an unused Index field; reported: ' + sDead );
+  Assert.IsFalse( sDead.Contains( 'TThing.Remove' ), 'a used Remove; reported: ' + sDead );
+end;
+
+procedure TTestDeadCodeCore.TestInlineRecordForwardOverloadAndDirectiveContext;
+begin
+  var sUnit         :=
+    'unit CtxUnit;' + CRLF +
+    'interface' + CRLF +
+    'type' + CRLF +
+    '  TThing = class' + CRLF +
+    '  private' + CRLF +
+    '    FR: record Inner: Integer; end;' + CRLF +
+    '    FAfter: Integer;' + CRLF +
+    '    FInc: Integer {$I Nothing.inc};' + CRLF +
+    '    FNext: Integer;' + CRLF +
+    '    FX: Integer;' + CRLF +
+    '    procedure Read;' + CRLF +
+    '    procedure Default;' + CRLF +
+    '    procedure Write;' + CRLF +
+    '    procedure WMX( var M: TMessage ); message 1024;' + CRLF +
+    '    property X: Integer read FX write FX; default;' + CRLF +
+    '  public' + CRLF +
+    '    procedure Run;' + CRLF +
+    '  end;' + CRLF +
+    'implementation' + CRLF +
+    'procedure P( I: Integer ); overload; forward;' + CRLF + // line 20
+    'procedure P( const S: string ); overload;' + CRLF + // line 21
+    'begin' + CRLF + 'end;' + CRLF +
+    'procedure P( I: Integer );' + CRLF +
+    'begin' + CRLF + 'end;' + CRLF +
+    'procedure TThing.Read; begin end;' + CRLF +
+    'procedure TThing.Default; begin end;' + CRLF +
+    'procedure TThing.Write; begin end;' + CRLF +
+    'procedure TThing.WMX( var M: TMessage ); begin end;' + CRLF +
+    'procedure TThing.Run;' + CRLF +
+    'begin' + CRLF +
+    '  Run; Write;' + CRLF +
+    'end;' + CRLF +
+    'end.';
+
+  var aItems: TArray<TDeadCodeItem>;
+  var sDead         := RunAnalysis( [ 'C:\p\CtxUnit.pas', sUnit ], True, aItems );
+  Assert.IsTrue( sDead.Contains( 'TThing.FAfter' ), 'a field after an inline record; reported: ' + sDead );
+  Assert.IsFalse( sDead.Contains( 'Inner' ), 'the inline record''s own field; reported: ' + sDead );
+  Assert.IsTrue( sDead.Contains( 'TThing.FNext' ), 'a field after an include in a field type; reported: ' + sDead );
+  Assert.IsTrue( sDead.Contains( 'TThing.Read' ), 'an unused Read beside a property''s read; reported: ' + sDead );
+  Assert.IsTrue( sDead.Contains( 'TThing.Default' ), 'an unused Default beside a default directive; reported: ' + sDead );
+  Assert.IsFalse( sDead.Contains( 'TThing.Write' ), 'Write called as a statement after ";"; reported: ' + sDead );
+  var sLines        := '';
+  for var rItem in aItems do
+    if rItem.ElementName = 'P' then
+      sLines        := sLines + IntToStr( rItem.Line ) + ';';
+  Assert.AreEqual( '20;21;', sLines, 'the forward P and the other overload, each once' );
 end;
 
 initialization

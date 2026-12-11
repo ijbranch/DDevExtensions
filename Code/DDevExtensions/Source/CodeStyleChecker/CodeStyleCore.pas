@@ -123,6 +123,15 @@ function GetQualifiedUnitName( const UnitName: string ): string;
 function MatchesTypePattern( const TypeName, Pattern: string ): Boolean;
 
 /// <summary>
+/// The type-prefix rule patterns that hide a later one: a pattern matches every type name it starts, and the first
+/// matching rule wins, so a shorter pattern listed before a longer one it starts ( <c>TList</c> before
+/// <c>TListView</c> ) takes the longer one's types.  Listed after it, it does no harm.
+/// </summary>
+/// <param name="Patterns">The enabled rules' patterns, in rule order.</param>
+/// <returns>Each conflict as <c>Shorter -&gt; Longer</c>, in rule order; empty when there is none.</returns>
+function TypePatternConflicts( const Patterns: TArray<string> ): TArray<string>;
+
+/// <summary>
 /// Lexes <paramref name="Source"/> and returns every naming and anti-pattern violation the checks
 /// switched on in <paramref name="Options"/> find.
 /// </summary>
@@ -375,6 +384,15 @@ begin
   Result            := SameText( TypeName, Pattern ) or
     ( Pos( UpperCase( Pattern ), UpperCase( TypeName ) ) = 1 );
 
+end;
+
+function TypePatternConflicts( const Patterns: TArray<string> ): TArray<string>;
+begin
+  Result            := nil;
+  for var I := 0 to High( Patterns ) do
+    for var J := I + 1 to High( Patterns ) do
+      if ( Length( Patterns[ I ] ) < Length( Patterns[ J ] ) ) and MatchesTypePattern( Patterns[ J ], Patterns[ I ] ) then
+        Result      := Result + [ Patterns[ I ] + ' -> ' + Patterns[ J ] ];
 end;
 
 function FindMoreSpecificRule( const TypeName: string; const Rules: TArray<TTypePrefixRule>;

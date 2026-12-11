@@ -530,7 +530,8 @@ begin
   if ( Idx < 0 ) or ( Idx >= Length( FTodoItems ) ) then
     Exit;
 
-  OpenFileAtLine( FTodoItems[ Idx ].FileName, FTodoItems[ Idx ].Line, FTodoItems[ Idx ].Column );
+  // The column counts UTF-8 bytes with a tab as 1 ( the lexer's ), so it is converted to the editor's column.
+  OpenFileAtLine( FTodoItems[ Idx ].FileName, FTodoItems[ Idx ].Line, FTodoItems[ Idx ].Column, True );
 
 end;
 

@@ -400,8 +400,13 @@ begin
               AllViolationList.Add( Violation );
           end;
         except
-          // One unreadable or malformed unit must not abort the whole scan.
-          on E: Exception do
+          // A unit that cannot be read ( locked, gone, not decodable ) must not abort the scan.  Anything else is a
+          // fault in the checker, left for EurekaLog to report.
+          on EStreamError do
+            Continue;
+          on EOSError do
+            Continue;
+          on EEncodingError do
             Continue;
         end;
       end;

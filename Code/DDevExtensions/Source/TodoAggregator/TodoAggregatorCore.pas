@@ -34,7 +34,10 @@ type
     UnitName: string;
     /// <summary>1-based line number of the comment.</summary>
     Line: Integer;
-    /// <summary>1-based column where the comment starts, as TToken.Column reports it; used to place the caret.</summary>
+    /// <summary>
+    /// 1-based column where the comment starts ( for a tag on a later line of a block comment, where the tag starts ),
+    /// counted as TToken.Column counts it: UTF-8 bytes, a tab counting 1.  Used to place the caret.
+    /// </summary>
     Column: Integer;
     /// <summary>Matched category keyword (e.g. TODO, FIXME, HACK, BUG, NOTE, XXX).</summary>
     Category: string;
@@ -312,10 +315,11 @@ begin
           TodoItem.FileName := FileName;
           TodoItem.UnitName := sUnitName;
           TodoItem.Line := Token.Line + 1 + iLines; // Token.Line is 0-based
+          // The column is the lexer's kind on every line: the 1-based UTF-8 byte position, a tab counting 1.
           if iLines = 0 then
             TodoItem.Column := Token.Column
           else
-            TodoItem.Column := iTagPos - iLineStart;
+            TodoItem.Column := 1 + Length( UTF8Encode( Copy( sBody, iLineStart + 1, iTagPos - iLineStart - 1 ) ) );
           TodoItem.Category := Category;
           TodoItem.Priority := Priority;
           TodoItem.Text := Text;

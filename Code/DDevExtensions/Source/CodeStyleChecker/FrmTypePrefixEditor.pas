@@ -70,6 +70,9 @@ type
 
 implementation
 
+uses
+  CodeStyleCore;
+
 {$R *.dfm}
 
 { TFormTypePrefixEditor }
@@ -197,8 +200,8 @@ end;
 
 procedure TFormTypePrefixEditor.CheckForConflicts;
 var
-  I, J, EqPos       : Integer;
-  Line, Pattern1, Pattern2: string;
+  I, EqPos          : Integer;
+  Line              : string;
   Patterns          : TStringList;
   Conflicts         : TStringList;
 begin
@@ -222,27 +225,8 @@ begin
         Patterns.Add( Trim( Copy( Line, 1, EqPos - 1 ) ) );
     end;
 
-    // Check for conflicts (pattern A is a prefix of pattern B)
-    for I := 0 to Patterns.Count - 1 do
-    begin
-      Pattern1      := UpperCase( Patterns[ I ] );
-
-      for J := 0 to Patterns.Count - 1 do
-      begin
-        if I = J then
-          Continue;
-
-        Pattern2    := UpperCase( Patterns[ J ] );
-
-        // Check if Pattern1 is a prefix of Pattern2
-        if ( Length( Pattern1 ) < Length( Pattern2 ) ) and
-          ( Pos( Pattern1, Pattern2 ) = 1 ) then
-        begin
-          // Pattern1 would match Pattern2's types before Pattern2 gets a chance
-          Conflicts.Add( Patterns[ I ] + ' -> ' + Patterns[ J ] );
-        end;
-      end;
-    end;
+    // Only a shorter pattern listed before a longer one it starts hides it ( the first match wins ).
+    Conflicts.AddStrings( TypePatternConflicts( Patterns.ToStringArray ) );
 
     // Display warning if conflicts found
     if Conflicts.Count > 0 then
