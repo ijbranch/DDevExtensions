@@ -96,6 +96,25 @@ const
   GUID              = '{2AFA66CF-218B-4744-8ECA-C0CA5303688D}';
 
 /// <summary>
+/// Asserts that AFirst and ASecond each occur exactly once in AText, AFirst before ASecond.  A bare
+/// <c>Pos( AFirst ) &lt; Pos( ASecond )</c> passes when AFirst is missing ( Pos 0 ) and misses a duplicated block.
+/// </summary>
+/// <param name="AText">The sorted file text.</param>
+/// <param name="AFirst">The text that must come first.</param>
+/// <param name="ASecond">The text that must come second.</param>
+/// <param name="AMessage">Says which order is meant.</param>
+procedure AssertBefore( const AText, AFirst, ASecond, AMessage: string );
+begin
+  var iFirst        := Pos( AFirst, AText );
+  var iSecond       := Pos( ASecond, AText );
+  Assert.IsTrue( iFirst > 0, AMessage + ': ' + AFirst + ' is missing' );
+  Assert.IsTrue( iSecond > 0, AMessage + ': ' + ASecond + ' is missing' );
+  Assert.AreEqual( 0, Pos( AFirst, AText, iFirst + 1 ), AMessage + ': ' + AFirst + ' occurs twice' );
+  Assert.AreEqual( 0, Pos( ASecond, AText, iSecond + 1 ), AMessage + ': ' + ASecond + ' occurs twice' );
+  Assert.IsTrue( iFirst < iSecond, AMessage );
+end;
+
+/// <summary>
 /// Builds a canonical IDE-format <c>.groupproj</c> for the given project names
 /// (folder = name), in the supplied order. Matches the exact layout that
 /// <c>SortGroupProjectText</c> emits, so sorting <c>Build(unsorted)</c> yields
@@ -198,14 +217,10 @@ var
   Output            : string;
 begin
   Output            := SortGroupProjectText( BuildGroupProj( [ 'Zebra', 'Alpha', 'Mike' ] ) );
-  Assert.IsTrue(
-    Pos( '<Target Name="Alpha">', Output ) <
-    Pos( '<Target Name="Mike">', Output ),
-    'Alpha target must precede Mike target' );
-  Assert.IsTrue(
-    Pos( '<Target Name="Mike">', Output ) <
-    Pos( '<Target Name="Zebra">', Output ),
-    'Mike target must precede Zebra target' );
+  AssertBefore( Output, '<Target Name="Alpha">', '<Target Name="Mike">', 'Alpha target must precede Mike target' );
+  AssertBefore( Output, '<Target Name="Mike">', '<Target Name="Zebra">', 'Mike target must precede Zebra target' );
+  // The whole file: every block present once, nothing else changed
+  Assert.AreEqual( BuildGroupProj( [ 'Alpha', 'Mike', 'Zebra' ] ), Output, 'the whole sorted file' );
 end;
 
 procedure TTestProjectGroupSorter.TestCallTargetListsSorted;
@@ -238,6 +253,8 @@ var
   Output            : string;
 begin
   Output            := SortGroupProjectText( BuildGroupProj( [ 'Beta', 'Alpha' ] ) );
+  // The whole file, so a duplicated or altered boilerplate block fails too, not only a lost one
+  Assert.AreEqual( BuildGroupProj( [ 'Alpha', 'Beta' ] ), Output, 'the whole sorted file' );
   Assert.IsTrue( Pos( '<ProjectGuid>' + GUID + '</ProjectGuid>', Output ) > 0, 'ProjectGuid lost' );
   Assert.IsTrue( Pos( '<Borland.Personality>Default.Personality.12</Borland.Personality>', Output ) > 0,
     'ProjectExtensions lost' );
@@ -402,8 +419,7 @@ begin
     'Clean dependency lost' );
   Assert.IsTrue( Pos( '<Target Name="Beta:Make" DependsOnTargets="Alpha:Make">', Output ) > 0,
     'Make dependency lost' );
-  Assert.IsTrue( Pos( '<Target Name="Alpha">', Output ) < Pos( '<Target Name="Beta" ', Output ),
-    'Alpha targets must now precede Beta targets' );
+  AssertBefore( Output, '<Target Name="Alpha">', '<Target Name="Beta" ', 'Alpha targets must now precede Beta targets' );
   Assert.IsTrue( Pos( 'Targets="Alpha;Beta"', Output ) > 0, 'Build CallTarget list must be sorted' );
 end;
 
@@ -435,8 +451,7 @@ begin
   Output            := SortGroupProjectText( Input );
   Assert.AreEqual( 0, Pos( 'Name="Ann.dxe2', Output ), 'Target was renamed' );
   Assert.IsTrue( Pos( 'Targets="Ann_dxe2;Zed_dxe2"', Output ) > 0, 'CallTarget list must use the file''s own names' );
-  Assert.IsTrue( Pos( '<Target Name="Ann_dxe2">', Output ) < Pos( '<Target Name="Zed_dxe2">', Output ),
-    'Ann target must precede Zed target' );
+  AssertBefore( Output, '<Target Name="Ann_dxe2">', '<Target Name="Zed_dxe2">', 'Ann target must precede Zed target' );
 end;
 
 procedure TTestProjectGroupSorter.TestTabIndentationPreserved;
@@ -458,8 +473,7 @@ begin
   Output            := SortGroupProjectText( Input );
   Assert.IsTrue( Pos( '<Target Name="Deploy">'#13#10'        <Exec Command="deploy.cmd"/>', Output ) > 0,
     'Custom target lost or altered' );
-  Assert.IsTrue( Pos( '<Target Name="Deploy">', Output ) < Pos( '<Target Name="Build">', Output ),
-    'Custom target moved' );
+  AssertBefore( Output, '<Target Name="Deploy">', '<Target Name="Build">', 'Custom target moved' );
 end;
 
 procedure TTestProjectGroupSorter.TestUnterminatedTargetRaises;
@@ -483,8 +497,7 @@ begin
   Output            := SortGroupProjectText( Input );
   Assert.AreEqual( 0, Pos( #13, Output ), 'LF file was converted to CRLF' );
   Assert.AreNotEqual( string( #10 ), string( Output[ Length( Output ) ] ), 'A final line break was added' );
-  Assert.IsTrue( Pos( '<Projects Include="Alpha', Output ) < Pos( '<Projects Include="Beta', Output ),
-    'Not sorted' );
+  AssertBefore( Output, '<Projects Include="Alpha', '<Projects Include="Beta', 'Not sorted' );
 end;
 
 procedure TTestProjectGroupSorter.TestProjectsInSortedOrder;

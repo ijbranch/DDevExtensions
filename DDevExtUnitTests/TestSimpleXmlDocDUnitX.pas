@@ -61,7 +61,7 @@ type
 implementation
 
 uses
-  Winapi.Windows, Winapi.ActiveX, System.SysUtils, System.IOUtils, SimpleXmlIntf, SimpleXmlDoc;
+  Winapi.Windows, Winapi.ActiveX, System.SysUtils, System.IOUtils, Xml.xmldom, SimpleXmlIntf, SimpleXmlDoc;
 
 procedure TTestSimpleXmlDoc.Setup;
 begin
@@ -91,11 +91,12 @@ begin
   TFile.WriteAllText( sFile, cText, TEncoding.ASCII );
   var aBefore       := TFile.ReadAllBytes( sFile );
 
-  Assert.WillRaiseAny(
+  // The documented parse error, not any exception: a crash in the loader must not pass for "refused"
+  Assert.WillRaise(
     procedure
     begin
       LoadXmlDocument( sFile );
-    end );
+    end, EDOMParseError );
 
   var aAfter        := TFile.ReadAllBytes( sFile );
   Assert.AreEqual( Length( aBefore ), Length( aAfter ), 'File length changed' );
@@ -145,11 +146,12 @@ begin
 
   var oDoc          := NewXmlDocument;
   oDoc.DocumentElement := oDoc.CreateElement( 'Project', '' );
-  Assert.WillRaiseAny(
+  // The documented "cannot replace" error, not any exception
+  Assert.WillRaise(
     procedure
     begin
       oDoc.SaveToFile( sFile );
-    end );
+    end, EInOutError );
 
   Assert.AreEqual( cOriginal, TFile.ReadAllText( sFile, TEncoding.ASCII ) );
   Assert.AreEqual( 1, Length( TDirectory.GetFiles( FDir ) ), 'A temporary file was left behind' );

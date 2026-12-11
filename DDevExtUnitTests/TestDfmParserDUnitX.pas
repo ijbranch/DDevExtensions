@@ -511,8 +511,9 @@ begin
     Prop            := Doc.Root.FindProperty( 'Bitmap.Data' );
     Assert.IsNotNull( Prop, 'Binary property exists' );
     Assert.IsTrue( Prop.ValueKind = dvkBinary, 'Property is binary type' );
-    Assert.IsTrue( Pos( '{', Prop.RawValue ) > 0, 'Binary contains opening brace' );
-    Assert.IsTrue( Pos( '}', Prop.RawValue ) > 0, 'Binary contains closing brace' );
+    Assert.AreEqual( '{' + #13#10 +
+      '    424D3E00000000000000360000002800000010000000100000000100' + #13#10 +
+      '    180000000000080000000000000000000000000000000000000000FF}', Prop.RawValue, 'the whole binary value' );
   finally
     Doc.Free;
   end;
@@ -542,9 +543,15 @@ begin
     Prop            := Doc.Root.FindProperty( 'Columns' );
     Assert.IsNotNull( Prop, 'Columns property exists' );
     Assert.IsTrue( Prop.ValueKind = dvkCollection, 'Property is collection type' );
-    Assert.IsTrue( Pos( '<', Prop.RawValue ) > 0, 'Collection contains opening angle' );
-    Assert.IsTrue( Pos( '>', Prop.RawValue ) > 0, 'Collection contains closing angle' );
-    Assert.IsTrue( Pos( 'item', Prop.RawValue ) > 0, 'Collection contains item' );
+    Assert.AreEqual( '<' + #13#10 +
+      '    item' + #13#10 +
+      '      Caption = ''Name''' + #13#10 +
+      '      Width = 150' + #13#10 +
+      '    end' + #13#10 +
+      '    item' + #13#10 +
+      '      Caption = ''Value''' + #13#10 +
+      '      Width = 200' + #13#10 +
+      '    end>', Prop.RawValue, 'the whole collection, both items' );
   finally
     Doc.Free;
   end;
@@ -569,8 +576,10 @@ begin
     Prop            := Doc.Root.FindProperty( 'Lines.Strings' );
     Assert.IsNotNull( Prop, 'Lines.Strings property exists' );
     Assert.IsTrue( Prop.ValueKind = dvkParenList, 'Property is paren list type' );
-    Assert.IsTrue( Pos( 'Line 1', Prop.RawValue ) > 0, 'Contains Line 1' );
-    Assert.IsTrue( Pos( 'Line 2', Prop.RawValue ) > 0, 'Contains Line 2' );
+    Assert.AreEqual( '(' + #13#10 +
+      '    ''Line 1''' + #13#10 +
+      '    ''Line 2 with ''''quotes''''' + #13#10 +
+      '    ''Line 3'')', Prop.RawValue, 'every line, the doubled quotes kept' );
   finally
     Doc.Free;
   end;
@@ -592,8 +601,7 @@ begin
     Prop            := Doc.Root.FindProperty( 'Font.Style' );
     Assert.IsNotNull( Prop, 'Font.Style property exists' );
     Assert.IsTrue( Prop.ValueKind = dvkSet, 'Property is set type' );
-    Assert.IsTrue( Pos( '[', Prop.RawValue ) > 0, 'Set contains opening bracket' );
-    Assert.IsTrue( Pos( ']', Prop.RawValue ) > 0, 'Set contains closing bracket' );
+    Assert.AreEqual( '[fsBold, fsItalic]', Prop.RawValue, 'the whole set' );
   finally
     Doc.Free;
   end;
@@ -618,6 +626,10 @@ begin
     Prop            := Doc.Root.FindProperty( 'Items.Strings' );
     Assert.IsNotNull( Prop, 'Items.Strings property exists' );
     Assert.IsTrue( Prop.ValueKind = dvkParenList, 'Property is paren list type' );
+    Assert.AreEqual( '(' + #13#10 +
+      '    ''Item 1''' + #13#10 +
+      '    ''Item 2''' + #13#10 +
+      '    ''Item 3'')', Prop.RawValue, 'all three items' );
   finally
     Doc.Free;
   end;
@@ -699,7 +711,7 @@ begin
   try
     Prop            := Doc.Root.FindProperty( 'Caption' );
     Assert.IsNotNull( Prop, 'Caption exists' );
-    Assert.IsTrue( Pos( '''''', Prop.RawValue ) > 0, 'Contains escaped quote' );
+    Assert.AreEqual( '''It''''s OK''', Prop.RawValue, 'the escaped quote is kept doubled, the value whole' );
   finally
     Doc.Free;
   end;
@@ -779,7 +791,7 @@ var
 begin
   FileName          := TestDataFile( 'Simple.dfm' );
   if not FileExists( FileName ) then
-    Assert.Pass( 'Test file not found - skipped' );
+    Assert.Fail( 'TestData file missing: ' + FileName );
 
   Original          := TFile.ReadAllText( FileName, TEncoding.UTF8 );
   Doc               := TDelphiDfmParser.Parse( Original );
@@ -799,7 +811,7 @@ var
 begin
   FileName          := TestDataFile( 'Nested.dfm' );
   if not FileExists( FileName ) then
-    Assert.Pass( 'Test file not found - skipped' );
+    Assert.Fail( 'TestData file missing: ' + FileName );
 
   Original          := TFile.ReadAllText( FileName, TEncoding.UTF8 );
   Doc               := TDelphiDfmParser.Parse( Original );
@@ -819,7 +831,7 @@ var
 begin
   FileName          := TestDataFile( 'Binary.dfm' );
   if not FileExists( FileName ) then
-    Assert.Pass( 'Test file not found - skipped' );
+    Assert.Fail( 'TestData file missing: ' + FileName );
 
   Original          := TFile.ReadAllText( FileName, TEncoding.UTF8 );
   Doc               := TDelphiDfmParser.Parse( Original );
@@ -839,7 +851,7 @@ var
 begin
   FileName          := TestDataFile( 'Collections.dfm' );
   if not FileExists( FileName ) then
-    Assert.Pass( 'Test file not found - skipped' );
+    Assert.Fail( 'TestData file missing: ' + FileName );
 
   Original          := TFile.ReadAllText( FileName, TEncoding.UTF8 );
   Doc               := TDelphiDfmParser.Parse( Original );
@@ -859,7 +871,7 @@ var
 begin
   FileName          := TestDataFile( 'MultiLineStrings.dfm' );
   if not FileExists( FileName ) then
-    Assert.Pass( 'Test file not found - skipped' );
+    Assert.Fail( 'TestData file missing: ' + FileName );
 
   Original          := TFile.ReadAllText( FileName, TEncoding.UTF8 );
   Doc               := TDelphiDfmParser.Parse( Original );
@@ -879,7 +891,7 @@ var
 begin
   FileName          := TestDataFile( 'Complex.dfm' );
   if not FileExists( FileName ) then
-    Assert.Pass( 'Test file not found - skipped' );
+    Assert.Fail( 'TestData file missing: ' + FileName );
 
   Original          := TFile.ReadAllText( FileName, TEncoding.UTF8 );
   Doc               := TDelphiDfmParser.Parse( Original );
@@ -901,7 +913,7 @@ var
 begin
   FileName          := TestDataFile( 'RealWorld_BackupDialog.dfm' );
   if not FileExists( FileName ) then
-    Assert.Pass( 'Real-world test file not found - run COPY-REAL-WORLD-TESTS.bat' );
+    Assert.Fail( 'Real-world TestData file missing ( COPY-REAL-WORLD-TESTS.bat restores it ): ' + FileName );
 
   Original          := TFile.ReadAllText( FileName, TEncoding.UTF8 );
   Doc               := TDelphiDfmParser.Parse( Original );
@@ -921,7 +933,7 @@ var
 begin
   FileName          := TestDataFile( 'RealWorld_DataModule.dfm' );
   if not FileExists( FileName ) then
-    Assert.Pass( 'Real-world test file not found - run COPY-REAL-WORLD-TESTS.bat' );
+    Assert.Fail( 'Real-world TestData file missing ( COPY-REAL-WORLD-TESTS.bat restores it ): ' + FileName );
 
   Original          := TFile.ReadAllText( FileName, TEncoding.UTF8 );
   Doc               := TDelphiDfmParser.Parse( Original );
@@ -941,7 +953,7 @@ var
 begin
   FileName          := TestDataFile( 'RealWorld_LoginDialog.dfm' );
   if not FileExists( FileName ) then
-    Assert.Pass( 'Real-world test file not found - run COPY-REAL-WORLD-TESTS.bat' );
+    Assert.Fail( 'Real-world TestData file missing ( COPY-REAL-WORLD-TESTS.bat restores it ): ' + FileName );
 
   Original          := TFile.ReadAllText( FileName, TEncoding.UTF8 );
   Doc               := TDelphiDfmParser.Parse( Original );
@@ -961,7 +973,7 @@ var
 begin
   FileName          := TestDataFile( 'RealWorld_PrintForm.dfm' );
   if not FileExists( FileName ) then
-    Assert.Pass( 'Real-world test file not found - run COPY-REAL-WORLD-TESTS.bat' );
+    Assert.Fail( 'Real-world TestData file missing ( COPY-REAL-WORLD-TESTS.bat restores it ): ' + FileName );
 
   Original          := TFile.ReadAllText( FileName, TEncoding.UTF8 );
   Doc               := TDelphiDfmParser.Parse( Original );
@@ -981,7 +993,7 @@ var
 begin
   FileName          := TestDataFile( 'RealWorld_StatusViewer.dfm' );
   if not FileExists( FileName ) then
-    Assert.Pass( 'Real-world test file not found - run COPY-REAL-WORLD-TESTS.bat' );
+    Assert.Fail( 'Real-world TestData file missing ( COPY-REAL-WORLD-TESTS.bat restores it ): ' + FileName );
 
   Original          := TFile.ReadAllText( FileName, TEncoding.UTF8 );
   Doc               := TDelphiDfmParser.Parse( Original );

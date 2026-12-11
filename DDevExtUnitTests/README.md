@@ -94,7 +94,7 @@ Runs the Release build headless: console output, `DDevExtUnitTestsDUnitX-results
 exe, non-zero exit code on red.  One fixture:
 `bin/DDevExtUnitTestsDUnitX.exe --run:TestDelphiExprDUnitX.TTestDelphiExpr`.
 
-## DFM Parser Coverage - 34 Tests (All Passing ✅)
+## DFM Parser Coverage - 42 Tests (All Passing ✅)
 
 ### Basic Parsing (4 tests)
 - ✓ Simple properties
@@ -193,7 +193,7 @@ This copies 5 production DFM files from `E:\DBiWorkflow Development` to `TestDat
 
 ## Test Results
 
-**✅ All 42 DFM-parser tests passing** (632 tests across the whole suite on Win64, all passing, 2026-12-11):
+**✅ All 42 DFM-parser tests passing** (633 tests across the whole suite on Win64, all passing, 2026-12-11):
 - Synthetic test cases covering all DFM features
 - Real-world production DFM files from DBiWorkflow (5 files, 67 KB total)
 

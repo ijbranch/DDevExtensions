@@ -487,7 +487,9 @@ begin
   if SameText( ExtractFileExt( FileName ), '.pas' ) then
   begin
     try
-      Lexer         := TDelphiLexer.Create( FileName, LoadTextFileToUtf8String( FileName, 4096 ) );
+      // 8 KB: room for a long header comment before "unit".  Until the reader counted its first block against the
+      // limit, the 4096 asked for here really read 8192; this keeps that.
+      Lexer         := TDelphiLexer.Create( FileName, LoadTextFileToUtf8String( FileName, 8192 ) );
       try
         Token       := Next;
         if ( Token <> nil ) and ( Token.Kind = tkI_unit ) then

@@ -333,8 +333,9 @@ begin
   try
     // The point of this test is that it returns at all.
     Value           := ExpandLibraryMacros( '$(A)', Macros, 8 );
-    Assert.IsTrue( Pos( '$(', Value ) > 0,
-      'the depth cap should leave the cycle unresolved rather than hang' );
+    // AMaxDepth is the most substitutions: eight, each adding one "\x", and the cycle left unresolved
+    Assert.AreEqual( '$(A)\x\x\x\x\x\x\x\x', Value,
+      'the depth cap stops after exactly eight substitutions rather than hang' );
   finally
     Macros.Free;
   end;
@@ -521,6 +522,8 @@ begin
     Analysis.Analyse;
 
     Vars            := Analysis.AcceptedVariables;
+    // Without this, an analysis that proposes nothing at all would pass
+    Assert.IsTrue( Length( Vars ) > 0, 'the common prefix is still worth a variable, under another name' );
     for I := Low( Vars ) to High( Vars ) do
       Assert.AreNotEqual( 'BDS', Vars[ I ].Name,
         'shadowing an IDE built-in would break path resolution IDE-wide' );
@@ -961,6 +964,8 @@ begin
       Original[ I ] := OriginalExpandedOf( Analysis.Sets[ I ] );
 
     AssertInvariants( Analysis, Macros, Original );
+    // The invariants hold trivially for an analysis that rewrites nothing: this fixture must really compact
+    Assert.IsTrue( Analysis.TotalStoredAfter < Analysis.TotalStoredBefore, 'something was compacted' );
   finally
     Analysis.Free;
     Macros.Free;

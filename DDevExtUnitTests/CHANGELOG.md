@@ -39,6 +39,15 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   suite has one; test-only history moved in from `..\CHANGELOG.md` ( 9 entries ).
 
 ### Changed
+- (2026-12-11) **The 26 weak tests strengthened** ( `review-tests.md`, clean-sheet review 2026-12-10 ) — `TestDfmParserDUnitX.pas`, `TestPathCompactorDUnitX.pas`, `TestProjectGroupSorterDUnitX.pas`, `TestSimpleXmlDocDUnitX.pas`, `TestHookingDUnitX.pas`, `TestDelphiLexerDUnitX.pas`.  Each could pass with the behaviour it names broken:
+  - the eleven DFM file round trips passed when their TestData file was missing ( `Assert.Pass` ): a missing file now fails, naming it;
+  - six DFM value tests checked only a delimiter or a word: each now compares the whole `RawValue` with the source text;
+  - PathCompactor: the reserved-name test passed when nothing was proposed ( it now needs a variable ), the round-trip test held for an analysis that rewrote nothing ( it now needs a saving ), and the self-referential macro test pins exactly eight substitutions;
+  - ProjectGroupSorter: `Pos( A ) < Pos( B )` passed with A missing; a new `AssertBefore` needs both, once each, in order, and two tests compare the whole sorted file;
+  - SimpleXml: the malformed-file and read-only tests took any exception; they now need `EDOMParseError` and `EInOutError`, the documented classes;
+  - Hooking: a restore without a redirect is now probed for writes to the target, not only for its count;
+  - the Lexer encoding test now pins the read length, which exposed a product defect ( the repository `CHANGELOG.md`, 3.28.46 ).
+  Mutations KILLED: the first-block count, the cut-off UTF-8 tail, the macro depth's start, both exception classes.  633 tests ( with the product fix's `TestFileReaderBomFirstBlock`, in the repository `CHANGELOG.md` ).
 - (2026-12-08) **Appearance: back to the Aqua Light Slate style** — `DDevExtUnitTestsDUnitX.dproj`, `DDevExtUnitTestsDUnitX.dpr`.  `DDevExtUnitTestsDUnitX` runs in the `Aqua Light Slate` VCL style again, in place of `Windows Modern MountainMist` ( Ian, 2026-12-08: every project, library, package and fork returns to Aqua Light Slate ).  The `.dproj` embeds the style and the `.dpr` selects it; the docs name it.
 
 - (2026-11-28) **`TestDfmNoiseMeasureCoreDUnitX` renamed `TestDfmCompareDUnitX`** ( fixture `TTestDfmCompare` ), following the unit it tests, now `Shared/PascalParser/gllDfmCompare.pas`; the 11 DFM Link Guard tests ( `TestDfmLinkGuardCoreDUnitX.pas` ) are recorded with the feature in the repository's `CHANGELOG.md`; suite 473 to 484 — `TestDfmCompareDUnitX.pas`, `DDevExtUnitTestsDUnitX.dpr`, `DDevExtUnitTestsDUnitX.dproj`, `README.md`, `STATUS.md`, `TESTS-SUMMARY.md`

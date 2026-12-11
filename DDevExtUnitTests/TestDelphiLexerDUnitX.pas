@@ -102,6 +102,14 @@ type
     [ Test ]
     procedure TestFileReaderEncodings;
     /// <summary>
+    /// Proves the reader keeps every byte of a first block that starts with a BOM.  The BOM used to be taken off the
+    /// block's byte count, while the reading code took that count as the end of the data: a UTF-8 file of BOM + "ab"
+    /// read as empty, a line read lost the last three bytes of the first block, and a read limit below the BOM's
+    /// length over-read.
+    /// </summary>
+    [ Test ]
+    procedure TestFileReaderBomFirstBlock;
+    /// <summary>
     /// Proves <c>NextTokenNoComment</c> skips comments and other directives but stops at an include
     /// directive (<c>{$I file}</c>, <c>{$INCLUDE file}</c>), and not at the <c>{$I+}</c> switch.  The
     /// test used to compare the arguments the wrong way round, so it never stopped.
@@ -120,7 +128,21 @@ type
 implementation
 
 uses
-  Winapi.Windows, System.SysUtils, System.IOUtils, System.Generics.Collections, DelphiLexer;
+  Winapi.Windows, System.SysUtils, System.Classes, System.IOUtils, System.Generics.Collections, DelphiLexer;
+
+/// <summary>Returns a reader over the UTF-8 BOM followed by AText, owning its stream.</summary>
+/// <param name="AText">The text after the BOM, ASCII only.</param>
+/// <param name="ABufferSize">The reader's buffer size.</param>
+/// <returns>The reader; the caller frees it.</returns>
+function NewBomReader( const AText: RawByteString; ABufferSize: Integer ): TTextFileReader;
+begin
+  var oStream       := TMemoryStream.Create;
+  oStream.WriteBuffer( [ $EF, $BB, $BF ], 3 );
+  if AText <> '' then
+    oStream.WriteBuffer( AText[ 1 ], Length( AText ) );
+  oStream.Position  := 0;
+  Result            := TTextFileReader.Create( oStream, ABufferSize, True );
+end;
 
 /// <summary>Tokenises ASource and returns the ordered list of token kinds.</summary>
 /// <param name="ASource">Object Pascal source text to tokenise.</param>
@@ -334,6 +356,58 @@ begin
   end;
 end;
 
+procedure TTestDelphiLexer.TestFileReaderBomFirstBlock;
+begin
+  // A whole file shorter than the BOM after it
+  var oReader       := NewBomReader( 'ab', 4096 );
+  try
+    Assert.IsFalse( oReader.Eof, 'two bytes are left to read' );
+    Assert.AreEqual( UTF8String( 'ab' ), oReader.Utf8ReadAll, 'BOM + "ab" reads "ab"' );
+    Assert.IsTrue( oReader.Eof, 'everything was read' );
+  finally
+    oReader.Free;
+  end;
+
+  // A BOM and nothing else
+  oReader           := NewBomReader( '', 4096 );
+  try
+    Assert.IsTrue( oReader.Eof, 'a BOM alone holds no text' );
+    Assert.AreEqual( UTF8String( '' ), oReader.Utf8ReadAll, 'a BOM alone reads empty' );
+  finally
+    oReader.Free;
+  end;
+
+  // Lines across a small buffer: the first block's last three bytes used to be lost
+  oReader           := NewBomReader( 'line1'#13#10'line2'#13#10'line3', 16 );
+  try
+    Assert.AreEqual( UTF8String( 'line1' ), oReader.Utf8ReadLine, 'first line' );
+    Assert.AreEqual( UTF8String( 'line2' ), oReader.Utf8ReadLine, 'second line, across the first block''s end' );
+    Assert.AreEqual( UTF8String( 'line3' ), oReader.Utf8ReadLine, 'third line' );
+    Assert.IsTrue( oReader.Eof, 'all lines read' );
+  finally
+    oReader.Free;
+  end;
+
+  // A limit counts the BOM: 4 bytes are the BOM and one character
+  oReader           := NewBomReader( RawByteString( StringOfChar( 'a', 100 ) ), 4096 );
+  try
+    oReader.MaxReadBytes := 4;
+    Assert.AreEqual( UTF8String( 'a' ), oReader.Utf8ReadAll, 'a limit of 4 leaves one character after the BOM' );
+  finally
+    oReader.Free;
+  end;
+
+  // A limit inside the BOM leaves no text
+  oReader           := NewBomReader( RawByteString( StringOfChar( 'a', 100 ) ), 4096 );
+  try
+    oReader.MaxReadBytes := 2;
+    Assert.IsTrue( oReader.Eof, 'nothing after the BOM is within the limit' );
+    Assert.AreEqual( UTF8String( '' ), oReader.Utf8ReadAll, 'a limit of 2 reads nothing' );
+  finally
+    oReader.Free;
+  end;
+end;
+
 procedure TTestDelphiLexer.TestFileReaderEncodings;
 begin
   var sDir          := IncludeTrailingPathDelimiter( TPath.GetTempPath ) + 'DDevExtLexerTest' + IntToStr( GetCurrentProcessId );
@@ -352,8 +426,8 @@ begin
     end;
     Assert.AreEqual( 'unit Größe;', UTF8ToString( LoadTextFileToUtf8String( sUtf8 ) ), 'UTF-8 without a BOM' );
 
-    // A read limit that ends the text inside a two-byte "ö" (the reader stops at a 4 KB block
-    // boundary; the "ö" straddles byte 8192): still UTF-8, not ANSI mojibake ("Ã").
+    // A read limit that ends the text inside a two-byte "ö": 8191 "a" then the "ö" at bytes 8191-8192, so a
+    // limit of 8192 keeps only its first byte.  The text must still be read as UTF-8, not as ANSI mojibake ("Ã").
     var sLong       := sDir + '\long.pas';
     var oNoBom2     := TUTF8Encoding.Create( False );
     try
@@ -361,8 +435,13 @@ begin
     finally
       oNoBom2.Free;
     end;
-    var sCut        := UTF8ToString( LoadTextFileToUtf8String( sLong, 4096 ) );
-    Assert.IsTrue( sCut.StartsWith( 'aaaa' ), 'the text before the cut is kept' );
+    // The limit holds from the first byte: the first block, read with the BOM, used to come on top of it
+    Assert.AreEqual( 100, Length( LoadTextFileToUtf8String( sLong, 100 ) ), 'a limit below the first block' );
+    Assert.AreEqual( 4096, Length( LoadTextFileToUtf8String( sLong, 4096 ) ), 'a limit of exactly one block' );
+    var sRaw        := LoadTextFileToUtf8String( sLong, 8192 );
+    Assert.AreEqual( 8192, Length( sRaw ), 'the limit cuts inside the "ö": 8191 bytes of "a" and its first byte' );
+    var sCut        := UTF8ToString( sRaw );
+    Assert.IsTrue( sCut.StartsWith( StringOfChar( 'a', 8191 ) ), 'the text before the cut is kept' );
     Assert.AreEqual( 0, Pos( 'Ã', sCut ), 'a sequence cut at the block end does not turn the file into ANSI' );
   finally
     TDirectory.Delete( sDir, True );

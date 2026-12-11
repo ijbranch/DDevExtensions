@@ -579,13 +579,16 @@ type
     FBuffer: TBytes;
     /// <summary>Index in FBuffer of the next unconsumed byte.</summary>
     FBufStart: Integer;
-    /// <summary>Number of valid bytes in FBuffer; 0 at the end of the input.</summary>
+    /// <summary>
+    /// Index in FBuffer just past the last valid byte, so FBufStart to FBufCount - 1 is unread data ( after a BOM too:
+    /// ReadBOM moves only FBufStart ); 0 at the end of the input.
+    /// </summary>
     FBufCount: Integer;
     /// <summary>Encoding found by ReadBOM; bomAnsi when the input has no BOM.</summary>
     FBOMType: TBOMType;
     /// <summary>Most bytes to read from the stream; 0 for no limit.</summary>
     FMaxReadBytes: Cardinal;
-    /// <summary>Bytes read from the stream by FillBuffer so far, checked against FMaxReadBytes.</summary>
+    /// <summary>Bytes read from the stream so far ( the first block, read with the BOM, included ), checked against FMaxReadBytes.</summary>
     FBytesRead: Cardinal;
     /// <summary>For a file without a BOM: 0 = not decided yet, 1 = UTF-8, 2 = ANSI.  The first block read decides for the whole file.</summary>
     FBomlessEncoding: Integer;
@@ -598,6 +601,13 @@ type
     procedure ReadBOM;
     /// <summary>Refills the buffer from the stream once it is used up, honouring MaxReadBytes.</summary>
     procedure FillBuffer;
+    /// <summary>
+    /// Sets the read limit.  The first block is already in the buffer ( read with the BOM, before any limit could be
+    /// set ), so the part of it beyond a smaller limit is dropped.  Set it once, before reading: a larger limit set
+    /// after a smaller one would carry on from the stream past the dropped bytes.
+    /// </summary>
+    /// <param name="Value">Most bytes to read from the stream; 0 for no limit.</param>
+    procedure SetMaxReadBytes( const Value: Cardinal );
     /// <summary>Reads Eof.</summary>
     /// <returns>True when the buffer holds no more data.</returns>
     function GetEof: Boolean;
@@ -645,7 +655,7 @@ type
     function Utf8ReadLine: UTF8String;
 
     /// <summary>Most bytes to read from the stream (counting the first block read with the BOM); 0 for no limit.</summary>
-    property MaxReadBytes: Cardinal read FMaxReadBytes write FMaxReadBytes;
+    property MaxReadBytes: Cardinal read FMaxReadBytes write SetMaxReadBytes;
     /// <summary>True when the buffer holds no more data.</summary>
     property Eof: Boolean read GetEof;
     /// <summary>Encoding found from the BOM; bomAnsi when the input has none.</summary>
@@ -1058,9 +1068,26 @@ begin
   end;
 end;
 
+procedure TTextFileReader.SetMaxReadBytes( const Value: Cardinal );
+begin
+  FMaxReadBytes     := Value;
+  if ( Value > 0 ) and ( FBytesRead > Value ) then
+  begin
+    // Only the first block can be beyond the limit here: drop its tail ( the BOM, at the front, stays skipped )
+    // FBufCount is the end of the data in the buffer, which holds every byte read so far ( BOM included )
+    var Keep        := FBufCount - Integer( FBytesRead - Value );
+    if Keep < FBufStart then
+      Keep          := FBufStart; // a limit inside the BOM: no text
+    FBufCount       := Keep;
+    FBytesRead      := Value;
+  end;
+end;
+
 function TTextFileReader.GetEof: Boolean;
 begin
-  Result            := FBufCount = 0;
+  // Refill a used-up buffer first: a BOM alone, or a block read to its end, is not yet the end of the input
+  FillBuffer;
+  Result            := FBufStart >= FBufCount;
 end;
 
 function TTextFileReader.DataToString( const Data: TBytes ): string;
@@ -1155,13 +1182,14 @@ function TTextFileReader.InternReadAll: TBytes;
 var
   Len               : Integer;
 begin
-  SetLength( Result, FStream.Size - ( FStream.Position - FBufCount ) );
+  // The unread part of the buffer and the rest of the stream ( a read limit may stop short of it: trimmed below )
+  SetLength( Result, FStream.Size - FStream.Position + ( FBufCount - FBufStart ) );
   FillBuffer;
   Len               := 0;
   while FBufCount > 0 do
   begin
-    Move( FBuffer[ FBufStart ], Result[ Len ], FBufCount );
-    Inc( Len, FBufCount );
+    Move( FBuffer[ FBufStart ], Result[ Len ], FBufCount - FBufStart );
+    Inc( Len, FBufCount - FBufStart );
     FBufStart       := FBufCount;
     FillBuffer;
   end;
@@ -1256,6 +1284,8 @@ begin
 
   FBOMType          := bomAnsi;
   FBufCount         := FStream.Read( FBuffer[ 0 ], Length( FBuffer ) );
+  // The first block counts against MaxReadBytes: without it a limit read one block more than asked
+  FBytesRead        := FBufCount;
   if FBufCount >= 2 then
   begin
     if ( FBuffer[ 0 ] = $EF ) and ( FBuffer[ 1 ] = $BB ) then
@@ -1294,7 +1324,8 @@ begin
     end;
   end;
 
-  Dec( FBufCount, FBufStart );
+  // FBufStart now skips the BOM; FBufCount stays the end of the data ( taking the BOM off it as well lost the
+  // block's last bytes in every reader that takes it as the end )
 end;
 
 { TToken }

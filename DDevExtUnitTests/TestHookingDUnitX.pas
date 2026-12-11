@@ -143,6 +143,18 @@ begin
   FillChar( rData, SizeOf( rData ), 0 );
   CodeRestore( rData );
   Assert.AreEqual( 0, rData.Count );
+
+  // A probe: RealProc points at known bytes and Code holds others.  With no redirect ( Count 0 ) a restore must
+  // write nothing there; reading Count alone cannot see a write.
+  var aTarget: array[ 0..15 ] of Byte;
+  FillChar( aTarget, SizeOf( aTarget ), $CC );
+  FillChar( rData, SizeOf( rData ), 0 );
+  rData.RealProc    := @aTarget[ 0 ];
+  FillChar( rData.Code, SizeOf( rData.Code ), $90 );
+  CodeRestore( rData );
+  for var I := Low( aTarget ) to High( aTarget ) do
+    Assert.AreEqual<Byte>( $CC, aTarget[ I ], Format( 'byte %d of the target was written', [ I ] ) );
+  Assert.AreEqual( 0, rData.Count, 'the count stays at zero' );
 end;
 
 procedure TTestHooking.TestFullReplaceHookInstallAndRemove;
